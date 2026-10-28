@@ -18,7 +18,7 @@ if (port === '5173' || port === '5174') {
   baseURL = `${window.location.protocol}//${window.location.hostname}:5000`;
 } else if (origin === 'null' || origin === 'file://') {
   // Mobile WebView — use the server URL configured by the user
-  const savedServerUrl = localStorage.getItem('server_url') || 'http://jewellery.stafftrack.cloud';
+  const savedServerUrl = localStorage.getItem('server_url') || 'https://jewellery.stafftrack.cloud';
   baseURL = savedServerUrl;
 } else {
   // Production web browser — always use the page's own origin (HTTP or HTTPS respected automatically)

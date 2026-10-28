@@ -85,7 +85,7 @@ const Dashboard = () => {
       {/* Upper header summary */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 no-print border-b border-slate-800 pb-4">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-white font-sans">Girvi Financial Overview</h1>
+          <h1 className="text-2xl font-extrabold tracking-tight text-white">Girvi Financial Overview</h1>
           <p className="text-slate-400 text-xs mt-0.5">Real-time vault cash book entries, lending transactions, and customer master directory.</p>
         </div>
 
@@ -125,14 +125,15 @@ const Dashboard = () => {
             {/* CARD 1: Cash in Hand */}
             <div className="glass-panel p-4 rounded-xl border-l-4 border-l-primary-600 shadow-md animate-slide-in overflow-hidden flex flex-col justify-between">
               <div className="flex justify-between items-center mb-1">
-                <span className="text-[10px] text-slate-600 font-extrabold uppercase tracking-wider">Cash In Hand</span>
+                <span className="text-[10px] text-slate-600 font-extrabold uppercase tracking-wider">Cash In Hand (Vault)</span>
                 <div className="p-1.5 bg-primary-600/10 rounded-lg text-primary-700 border border-primary-500/20 shrink-0">
                   <Coins className="h-4 w-4" />
                 </div>
               </div>
               <div className="text-lg sm:text-xl font-black font-mono text-black break-all tracking-tight my-1" style={{ color: '#000000' }}>
-                ₹{formatIndianCurrency(Math.abs(metrics?.cashInHand || 0))}
+                ₹{formatIndianCurrency(metrics?.cashInHand || 0)}
               </div>
+              <span className="text-[10px] text-slate-500 font-medium">Cash Ledger Closing</span>
             </div>
 
             {/* CARD 2: Bank Balance */}
@@ -144,21 +145,27 @@ const Dashboard = () => {
                 </div>
               </div>
               <div className="text-lg sm:text-xl font-black font-mono text-black break-all tracking-tight my-1" style={{ color: '#000000' }}>
-                ₹{formatIndianCurrency(Math.abs(metrics?.bankBalance || 0))}
+                ₹{formatIndianCurrency(metrics?.bankBalance || 0)}
               </div>
+              <span className="text-[10px] text-slate-500 font-medium">Bank Ledger Closing</span>
             </div>
 
-            {/* CARD 3: Closing Balance */}
+            {/* CARD 3: Store Closing Balance */}
             <div className="glass-panel p-4 rounded-xl border-l-4 border-l-amber-600 shadow-md animate-slide-in overflow-hidden flex flex-col justify-between">
               <div className="flex justify-between items-center mb-1">
-                <span className="text-[10px] text-slate-600 font-extrabold uppercase tracking-wider">Closing Balance</span>
+                <span className="text-[10px] text-slate-600 font-extrabold uppercase tracking-wider">
+                  {metrics?.openingBalanceMode === 'cash' ? 'Store Closing Balance' : 'Total Liquid Balance'}
+                </span>
                 <div className="p-1.5 bg-amber-600/10 rounded-lg text-amber-700 border border-amber-600/20 shrink-0">
                   <TrendingDown className="h-4 w-4" />
                 </div>
               </div>
               <div className="text-lg sm:text-xl font-black font-mono text-black break-all tracking-tight my-1" style={{ color: '#000000' }}>
-                ₹{formatIndianCurrency(Math.abs(metrics?.closingBalance || 0))}
+                ₹{formatIndianCurrency(metrics?.closingBalance || 0)}
               </div>
+              <span className="text-[10px] text-slate-500 font-medium">
+                {metrics?.openingBalanceMode === 'cash' ? 'Cash Ledger Closing' : 'Combined Cash + Bank'}
+              </span>
             </div>
 
           </div>
@@ -222,11 +229,11 @@ const Dashboard = () => {
 
                 <div className="space-y-3 pt-4 text-xs font-mono">
                   <div className="flex justify-between border-b border-slate-850 pb-1.5">
-                    <span className="text-slate-500">Prev. Day Cash closing:</span>
+                    <span className="text-slate-500">Prev. Day Cash:</span>
                     <span className="text-slate-300">₹{formatIndianCurrency(Math.abs(metrics?.previousDay?.cash || 0))}</span>
                   </div>
                   <div className="flex justify-between border-b border-slate-850 pb-1.5">
-                    <span className="text-slate-500">Prev. Day Bank closing:</span>
+                    <span className="text-slate-500">Prev. Day Bank:</span>
                     <span className="text-slate-300">₹{formatIndianCurrency(Math.abs(metrics?.previousDay?.bank || 0))}</span>
                   </div>
                   <div className="flex justify-between font-bold pt-1 text-sm border-t border-slate-800">
@@ -237,7 +244,7 @@ const Dashboard = () => {
               </div>
 
               <div className="pt-4 border-t border-slate-850 text-[10px] text-slate-500 italic font-medium leading-relaxed">
-                * Vault closing roll-overs are automatically recalculated at midnight, shifting today's closing balances into tomorrow's base opening figures.
+                * Balances are automatically recalculated at midnight, shifting today's balances into tomorrow's base opening figures.
               </div>
             </div>
 

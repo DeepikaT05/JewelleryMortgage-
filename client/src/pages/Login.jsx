@@ -67,8 +67,11 @@ const Login = () => {
       localStorage.removeItem('companyDetails');
       localStorage.removeItem('companies');
 
-      // Save token
+      // Save token and currentUser
       localStorage.setItem('token', res.data.token);
+      if (res.data.user) {
+        localStorage.setItem('currentUser', JSON.stringify(res.data.user));
+      }
       axios.defaults.headers.common['Authorization'] = `Bearer ${res.data.token}`;
       
       // Redirect to correct panel

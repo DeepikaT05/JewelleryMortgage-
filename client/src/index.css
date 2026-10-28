@@ -7,6 +7,11 @@
     @apply bg-slate-950 text-slate-100 min-h-screen antialiased;
     font-family: 'Outfit', 'Inter', system-ui, -apple-system, sans-serif;
   }
+
+  /* Headings & table headers: separate bold slab font so they stand apart from body text */
+  h1, h2, h3, h4, h5, h6, th {
+    @apply font-heading font-extrabold;
+  }
 }
 
 /* Custom premium styling classes */

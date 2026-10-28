@@ -2,12 +2,12 @@
   "expo": {
     "name": "Girvi Manager",
     "slug": "girvi-manager",
-    "version": "1.0.0",
+    "version": "1.0.2",
     "newArchEnabled": false,
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
-    "runtimeVersion": "1.0.0",
+    "runtimeVersion": "1.0.2",
     "updates": {
       "enabled": false,
       "checkAutomatically": "NEVER",
@@ -19,6 +19,7 @@
     },
     "android": {
       "package": "com.girvimanager.expo",
+      "versionCode": 3,
       "adaptiveIcon": {
         "backgroundColor": "#fffdfa",
         "foregroundImage": "./assets/android-icon-foreground.png",

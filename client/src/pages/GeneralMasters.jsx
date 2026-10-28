@@ -686,7 +686,7 @@ const GeneralMasters = () => {
     <div className="space-y-3">
       {/* Title */}
       <div>
-        <h1 className="text-xl font-extrabold tracking-tight text-white font-sans">General Masters</h1>
+        <h1 className="text-xl font-extrabold tracking-tight text-white">General Masters</h1>
         <p className="text-slate-400 text-xs mt-0.5">Configure customer profiles, metal configurations, items catalogs, and payment routes.</p>
       </div>
 
@@ -1140,7 +1140,7 @@ const GeneralMasters = () => {
         {/* VIEW 2: GROUP MASTER FORM */}
         {activeSubTab === 'groups' && (
           <div className="space-y-4">
-            <h3 className="text-xs font-bold text-slate-200 border-b border-slate-850 pb-1 font-sans uppercase tracking-widest">Group Master</h3>
+            <h3 className="text-xs font-bold text-slate-200 border-b border-slate-850 pb-1 uppercase tracking-widest">Group Master</h3>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
               <div>
                 <label className="block text-slate-400 font-semibold mb-0.5 text-[11px]">Group Id</label>
@@ -1940,7 +1940,7 @@ const GeneralMasters = () => {
                       const cleanName = chosen.startsWith('+ Create "') ? chosen.replace('+ Create "', '').replace('"', '') : chosen;
                       executeCustomerSave(cleanName);
                     }}
-                    className="px-4 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl text-xs shadow-lg flex items-center space-x-1.5"
+                    className="px-4 py-1.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold rounded-xl text-xs shadow-lg flex items-center space-x-1.5"
                   >
                     <Save className="h-3.5 w-3.5" />
                     <span>Confirm &amp; Save</span>

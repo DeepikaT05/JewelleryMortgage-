@@ -8,8 +8,17 @@ const authMiddleware = require('../middleware/auth');
 // @desc    Get all companies (for login dropdown or admin management)
 router.get('/', async (req, res) => {
   try {
-    const filter = req.query.all === 'true' ? {} : { isActive: { $ne: false } };
+    const { getCache, setCache } = require('../utils/redisClient');
+    const isAll = req.query.all === 'true';
+    const cacheKey = `companies:${isAll ? 'all' : 'active'}`;
+    const cached = await getCache(cacheKey);
+    if (cached) {
+      return res.json(cached);
+    }
+
+    const filter = isAll ? {} : { isActive: { $ne: false } };
     const companies = await Company.find(filter);
+    await setCache(cacheKey, companies, 1800);
     res.json(companies);
   } catch (err) {
     res.status(500).json({ message: 'Server error retrieving companies' });
@@ -29,6 +38,10 @@ router.post('/', async (req, res) => {
       name, address, city, area, pin, gstin, phone, email, financialYearStart, financialYearEnd
     });
     await newCompany.save();
+
+    const { delPattern } = require('../utils/redisClient');
+    await delPattern('companies:*');
+
     res.status(201).json(newCompany);
   } catch (err) {
     res.status(500).json({ message: 'Server error creating company' });
@@ -43,6 +56,10 @@ router.put('/:id', authMiddleware, async (req, res) => {
     if (!updatedCompany) {
       return res.status(404).json({ message: 'Company not found' });
     }
+
+    const { delPattern } = require('../utils/redisClient');
+    await delPattern('companies:*');
+
     res.json(updatedCompany);
   } catch (err) {
     res.status(500).json({ message: 'Server error updating company' });

@@ -12,7 +12,7 @@ const TransactionSchema = new mongoose.Schema({
   noOfDays: { type: Number, default: 0 },
   isSettlement: { type: Boolean, default: false },
   closingDate: Date,
-  payMode: { type: String, enum: ['cash', 'bank'], default: 'cash' },
+  payMode: { type: String, enum: ['cash', 'bank', 'cheque', 'upi'], default: 'cash' },
   bankId: { type: mongoose.Schema.Types.ObjectId, ref: 'Bank' },
   chequeNo: String,
   submittedBy: { type: String }, // user identifier/username or ID

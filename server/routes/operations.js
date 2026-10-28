@@ -415,6 +415,217 @@ router.get('/:id', authMiddleware, async (req, res) => {
   }
 });
 
+// @route   PUT /api/operations/voucher/:id
+// @desc    Update an existing voucher (receipt, payment, contra, general) and its ledger transactions
+router.put('/voucher/:id', authMiddleware, async (req, res) => {
+  const companyId = req.user.companyId;
+  const {
+    date,
+    category,
+    depositToAccountId,
+    paidFromAccountId,
+    fromAccountId,
+    toAccountId,
+    debitAccountId,
+    creditAccountId,
+    amount,
+    payMode,
+    customPayMode,
+    refNo,
+    partyName,
+    remarks
+  } = req.body;
+
+  try {
+    const op = await Operation.findOne({ _id: req.params.id, companyId });
+    if (!op) {
+      return res.status(404).json({ message: 'Voucher not found' });
+    }
+
+    const voucherDate = date ? new Date(date) : op.date;
+    const newAmount = amount !== undefined ? Number(amount) : op.amount;
+
+    if (op.voucherType === 'receipt') {
+      const targetAccId = depositToAccountId || toAccountId || op.toAccountId;
+      const targetAcc = targetAccId ? await LedgerAccount.findById(targetAccId) : null;
+
+      op.date = voucherDate;
+      if (category !== undefined) op.category = category;
+      if (targetAcc) {
+        op.toAccountId = targetAcc._id;
+        op.toAccountName = targetAcc.name;
+      }
+      op.amount = newAmount;
+      if (payMode !== undefined) op.payMode = payMode;
+      if (customPayMode !== undefined) op.customPayMode = customPayMode;
+      if (refNo !== undefined) op.refNo = refNo;
+      if (partyName !== undefined) op.partyName = partyName;
+      if (remarks !== undefined) op.remarks = remarks;
+      await op.save();
+
+      // Update associated LedgerTransaction
+      const targetRemarks = `Receipt (${op.category || 'Credit'}): ${op.partyName ? op.partyName + ' - ' : ''}${op.remarks || op.voucherNo}`;
+      let tx = await LedgerTransaction.findOne({ refId: op._id });
+      if (tx) {
+        if (targetAcc) tx.accountId = targetAcc._id;
+        tx.date = voucherDate;
+        tx.amount = newAmount;
+        tx.type = 'add';
+        tx.remarks = targetRemarks;
+        await tx.save();
+      } else if (op.toAccountId) {
+        await LedgerTransaction.create({
+          accountId: op.toAccountId,
+          date: voucherDate,
+          type: 'add',
+          amount: newAmount,
+          refType: 'manual',
+          refId: op._id,
+          remarks: targetRemarks,
+          companyId
+        });
+      }
+    } else if (op.voucherType === 'payment') {
+      const srcAccId = paidFromAccountId || fromAccountId || op.fromAccountId;
+      const srcAcc = srcAccId ? await LedgerAccount.findById(srcAccId) : null;
+
+      op.date = voucherDate;
+      if (category !== undefined) op.category = category;
+      if (srcAcc) {
+        op.fromAccountId = srcAcc._id;
+        op.fromAccountName = srcAcc.name;
+      }
+      op.amount = newAmount;
+      if (payMode !== undefined) op.payMode = payMode;
+      if (customPayMode !== undefined) op.customPayMode = customPayMode;
+      if (refNo !== undefined) op.refNo = refNo;
+      if (partyName !== undefined) op.partyName = partyName;
+      if (remarks !== undefined) op.remarks = remarks;
+      await op.save();
+
+      const targetRemarks = `Payment (${op.category || 'Expense'}): ${op.partyName ? op.partyName + ' - ' : ''}${op.remarks || op.voucherNo}`;
+      let tx = await LedgerTransaction.findOne({ refId: op._id });
+      if (tx) {
+        if (srcAcc) tx.accountId = srcAcc._id;
+        tx.date = voucherDate;
+        tx.amount = newAmount;
+        tx.type = 'deduct';
+        tx.remarks = targetRemarks;
+        await tx.save();
+      } else if (op.fromAccountId) {
+        await LedgerTransaction.create({
+          accountId: op.fromAccountId,
+          date: voucherDate,
+          type: 'deduct',
+          amount: newAmount,
+          refType: 'manual',
+          refId: op._id,
+          remarks: targetRemarks,
+          companyId
+        });
+      }
+    } else if (op.voucherType === 'contra') {
+      const srcAccId = fromAccountId || op.fromAccountId;
+      const dstAccId = toAccountId || op.toAccountId;
+      const srcAcc = srcAccId ? await LedgerAccount.findById(srcAccId) : null;
+      const dstAcc = dstAccId ? await LedgerAccount.findById(dstAccId) : null;
+
+      op.date = voucherDate;
+      if (srcAcc) {
+        op.fromAccountId = srcAcc._id;
+        op.fromAccountName = srcAcc.name;
+      }
+      if (dstAcc) {
+        op.toAccountId = dstAcc._id;
+        op.toAccountName = dstAcc.name;
+      }
+      op.amount = newAmount;
+      if (payMode !== undefined) op.payMode = payMode;
+      if (refNo !== undefined) op.refNo = refNo;
+      if (remarks !== undefined) op.remarks = remarks;
+      await op.save();
+
+      await LedgerTransaction.deleteMany({ refId: op._id });
+      await LedgerTransaction.create([
+        {
+          accountId: op.fromAccountId,
+          date: voucherDate,
+          type: 'deduct',
+          amount: newAmount,
+          refType: 'manual',
+          refId: op._id,
+          remarks: `Contra Transfer to ${op.toAccountName} (${op.voucherNo})`,
+          companyId
+        },
+        {
+          accountId: op.toAccountId,
+          date: voucherDate,
+          type: 'add',
+          amount: newAmount,
+          refType: 'manual',
+          refId: op._id,
+          remarks: `Contra Transfer from ${op.fromAccountName} (${op.voucherNo})`,
+          companyId
+        }
+      ]);
+    } else if (op.voucherType === 'general' || op.voucherType === 'journal') {
+      const dAccId = debitAccountId || op.debitAccountId;
+      const cAccId = creditAccountId || op.creditAccountId;
+      const dAcc = dAccId ? await LedgerAccount.findById(dAccId) : null;
+      const cAcc = cAccId ? await LedgerAccount.findById(cAccId) : null;
+
+      op.date = voucherDate;
+      if (category !== undefined) op.category = category;
+      if (dAcc) {
+        op.debitAccountId = dAcc._id;
+        op.debitAccountName = dAcc.name;
+        op.toAccountId = dAcc._id;
+        op.toAccountName = dAcc.name;
+      }
+      if (cAcc) {
+        op.creditAccountId = cAcc._id;
+        op.creditAccountName = cAcc.name;
+        op.fromAccountId = cAcc._id;
+        op.fromAccountName = cAcc.name;
+      }
+      op.amount = newAmount;
+      if (refNo !== undefined) op.refNo = refNo;
+      if (partyName !== undefined) op.partyName = partyName;
+      if (remarks !== undefined) op.remarks = remarks;
+      await op.save();
+
+      await LedgerTransaction.deleteMany({ refId: op._id });
+      await LedgerTransaction.create([
+        {
+          accountId: op.debitAccountId,
+          date: voucherDate,
+          type: 'add',
+          amount: newAmount,
+          refType: 'manual',
+          refId: op._id,
+          remarks: `Journal Dr (${op.category || 'General'}): To ${op.creditAccountName}${op.partyName ? ' - ' + op.partyName : ''} (${op.voucherNo})`,
+          companyId
+        },
+        {
+          accountId: op.creditAccountId,
+          date: voucherDate,
+          type: 'deduct',
+          amount: newAmount,
+          refType: 'manual',
+          refId: op._id,
+          remarks: `Journal Cr (${op.category || 'General'}): By ${op.debitAccountName}${op.partyName ? ' - ' + op.partyName : ''} (${op.voucherNo})`,
+          companyId
+        }
+      ]);
+    }
+
+    res.json({ message: 'Voucher updated successfully', operation: op });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: 'Server error updating voucher', error: err.message });
+  }
+});
+
 router.delete('/voucher/:id', authMiddleware, async (req, res) => {
   try {
     const op = await Operation.findOneAndDelete({ _id: req.params.id, companyId: req.user.companyId });

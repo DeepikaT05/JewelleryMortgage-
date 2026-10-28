@@ -352,7 +352,7 @@ const GirviSetup = () => {
     <div className="space-y-6">
       {/* Title */}
       <div>
-        <h1 className="text-3xl font-extrabold tracking-tight text-white font-sans">Girvi Setup</h1>
+        <h1 className="text-3xl font-extrabold tracking-tight text-white">Girvi Setup</h1>
         <p className="text-slate-400 text-sm mt-1">Configure company profiles, receipt templates, lock values, and notification APIs.</p>
       </div>
 
@@ -396,7 +396,7 @@ const GirviSetup = () => {
                   <Building2 className="h-4 w-4 text-amber-500" />
                   <span className="font-extrabold text-slate-900 dark:text-slate-100 text-sm">{storeProfileForm.name || 'Store Name Not Set'}</span>
                 </div>
-                <p className="text-xs text-slate-700 dark:text-slate-300 font-medium mt-0.5">
+                <p className="text-xs text-slate-300 font-medium mt-0.5">
                   {storeProfileForm.address ? `${storeProfileForm.address}${storeProfileForm.city ? `, ${storeProfileForm.city}` : ''}` : 'Store address is not set yet.'}
                   {storeProfileForm.phone && ` • Ph: ${storeProfileForm.phone}`}
                   {storeProfileForm.gstin && ` • GSTIN: ${storeProfileForm.gstin}`}

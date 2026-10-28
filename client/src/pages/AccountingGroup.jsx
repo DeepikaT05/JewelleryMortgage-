@@ -512,7 +512,7 @@ const AccountingGroup = () => {
 
           <div className="flex items-center space-x-3">
             <div className="relative">
-              <Search className="h-4 w-4 absolute left-3 top-2.5" style={{ color: '#047857' }} />
+              <Search className="h-4 w-4 absolute left-3 top-2.5" style={{ color: '#1a1208' }} />
               <input
                 ref={groupSearchInputRef}
                 type="text"
@@ -549,10 +549,10 @@ const AccountingGroup = () => {
             </span>
           </div>
           <div className="bg-emerald-50 p-3.5 rounded-xl border-2 border-emerald-300 shadow-sm">
-            <span className="text-[11px] font-sans block uppercase font-black" style={{ color: '#064e3b' }}>
+            <span className="text-[11px] font-sans block uppercase font-black" style={{ color: '#1a1208' }}>
               TOTAL DEBIT (Dr)
             </span>
-            <span className="text-2xl font-black block mt-0.5" style={{ color: '#065f46' }}>
+            <span className="text-2xl font-black block mt-0.5" style={{ color: '#1a1208' }}>
               ₹{formatIndianCurrency(displayGroupCustomers.reduce((s, c) => s + c.totalDebit, 0))}
             </span>
           </div>
@@ -611,7 +611,7 @@ const AccountingGroup = () => {
                         setSelectedCustomerModal(c);
                       }}
                       onMouseEnter={() => setActiveCustIndex(idx)}
-                      style={{ backgroundColor: isActive ? '#d1fae5' : '#ffffff' }}
+                      style={{ backgroundColor: isActive ? '#ebe1d1' : '#ffffff' }}
                       className={`cursor-pointer transition-all ${
                         isActive
                           ? 'border-l-4 border-emerald-600 font-black shadow-sm'
@@ -623,14 +623,14 @@ const AccountingGroup = () => {
                       </td>
                       <td className="py-2.5 px-3 font-black" style={{ color: '#0f172a' }}>{c.customerCode || c.idProofNumber || '-'}</td>
                       <td className="py-2.5 px-3 font-black font-mono" style={{ color: '#0f172a' }}>{c.mobile || '-'}</td>
-                      <td className="py-2.5 px-3 font-black" style={{ color: '#047857' }}>{c.area || c.city || c.group || '-'}</td>
-                      <td className="py-2.5 px-3 text-right font-black" style={{ color: '#047857' }}>₹{c.totalDebit.toFixed(2)}</td>
+                      <td className="py-2.5 px-3 font-black" style={{ color: '#1a1208' }}>{c.area || c.city || c.group || '-'}</td>
+                      <td className="py-2.5 px-3 text-right font-black" style={{ color: '#1a1208' }}>₹{c.totalDebit.toFixed(2)}</td>
                       <td className="py-2.5 px-3 text-right font-black" style={{ color: '#be123c' }}>₹{c.totalCredit.toFixed(2)}</td>
                       <td className="py-2.5 px-3 text-right font-black">
                         <span
                           className="px-2.5 py-1 rounded text-xs font-black"
                           style={{
-                            backgroundColor: c.netBalance >= 0 ? '#047857' : '#be123c',
+                            backgroundColor: c.netBalance >= 0 ? '#1a1208' : '#be123c',
                             color: '#ffffff'
                           }}
                         >
@@ -662,7 +662,7 @@ const AccountingGroup = () => {
               {/* Modal Header */}
               <div className="bg-slate-900 px-5 py-3.5 flex justify-between items-center text-white shrink-0" style={{ backgroundColor: '#0f172a', color: '#ffffff' }}>
                 <div className="flex items-center space-x-3">
-                  <span className="bg-emerald-500 text-slate-950 px-2.5 py-1 rounded font-black text-xs uppercase font-mono" style={{ backgroundColor: '#10b981', color: '#000000' }}>
+                  <span className="bg-emerald-500 text-slate-950 px-2.5 py-1 rounded font-black text-xs uppercase font-mono" style={{ backgroundColor: '#1a1208', color: '#ffffff' }}>
                     Customer Statement
                   </span>
                   <h3 className="text-lg font-black uppercase tracking-wide text-white" style={{ color: '#ffffff' }}>
@@ -706,9 +706,9 @@ const AccountingGroup = () => {
                   <span className="text-[10px] font-sans block uppercase font-black text-slate-400" style={{ color: '#94a3b8' }}>Opening Balance</span>
                   <span className="text-base font-black text-white" style={{ color: '#ffffff' }}>₹{stmt.summary.opening.toFixed(2)}</span>
                 </div>
-                <div className="bg-emerald-50 p-3 rounded-xl border-2 border-emerald-300 shadow-sm" style={{ backgroundColor: '#ecfdf5', color: '#064e3b' }}>
-                  <span className="text-[10px] font-sans block uppercase font-black" style={{ color: '#064e3b' }}>Total Loans Issued (Dr)</span>
-                  <span className="text-base font-black" style={{ color: '#065f46' }}>₹{stmt.summary.debit.toFixed(2)}</span>
+                <div className="bg-emerald-50 p-3 rounded-xl border-2 border-emerald-300 shadow-sm" style={{ backgroundColor: '#f5ede0', color: '#1a1208' }}>
+                  <span className="text-[10px] font-sans block uppercase font-black" style={{ color: '#1a1208' }}>Total Loans Issued (Dr)</span>
+                  <span className="text-base font-black" style={{ color: '#1a1208' }}>₹{stmt.summary.debit.toFixed(2)}</span>
                 </div>
                 <div className="bg-rose-50 p-3 rounded-xl border-2 border-rose-300 shadow-sm" style={{ backgroundColor: '#fff1f2', color: '#4c0519' }}>
                   <span className="text-[10px] font-sans block uppercase font-black" style={{ color: '#4c0519' }}>Total Received (Cr)</span>
@@ -748,7 +748,7 @@ const AccountingGroup = () => {
                           <td className="py-2.5 px-3 font-black" style={{ color: '#000000' }}>{row.date}</td>
                           <td className="py-2.5 px-3 font-black" style={{ color: '#0f172a' }}>{row.type}</td>
                           <td className="py-2.5 px-3 font-bold" style={{ color: '#1e293b' }}>{row.narration}</td>
-                          <td className="py-2.5 px-3 text-right font-black" style={{ color: '#047857' }}>
+                          <td className="py-2.5 px-3 text-right font-black" style={{ color: '#1a1208' }}>
                             {row.debit > 0 ? `₹${row.debit.toFixed(2)}` : '-'}
                           </td>
                           <td className="py-2.5 px-3 text-right font-black" style={{ color: '#be123c' }}>

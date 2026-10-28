@@ -8,7 +8,11 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   FileText,
-  Plus
+  Plus,
+  Edit3,
+  Trash2,
+  Search,
+  X
 } from 'lucide-react';
 
 const Operations = () => {
@@ -115,6 +119,11 @@ const Operations = () => {
     partyName: '',
     remarks: ''
   });
+
+  const [editingReceiptId, setEditingReceiptId] = useState(null);
+  const [recentReceipts, setRecentReceipts] = useState([]);
+  const [receiptsLoading, setReceiptsLoading] = useState(false);
+  const [receiptSearchQuery, setReceiptSearchQuery] = useState('');
 
   // 3. PAYMENT FORM STATE
   const [paymentForm, setPaymentForm] = useState({
@@ -262,6 +271,24 @@ const Operations = () => {
     }
   };
 
+  const fetchRecentReceipts = async () => {
+    try {
+      setReceiptsLoading(true);
+      const res = await axios.get('/api/operations/vouchers?voucherType=receipt');
+      setRecentReceipts(res.data || []);
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setReceiptsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'receipt') {
+      fetchRecentReceipts();
+    }
+  }, [activeTab]);
+
   const handleSaveReceipt = async (e) => {
     e.preventDefault();
     if (!receiptForm.amount || Number(receiptForm.amount) <= 0) {
@@ -286,17 +313,72 @@ const Operations = () => {
         }
       }
 
-      await axios.post('/api/operations/receipt', {
-        ...receiptForm,
-        category: cat,
-        depositToAccountId: depositId,
-        amount: Number(receiptForm.amount)
-      });
-      triggerToast('Receipt Voucher recorded successfully');
+      if (editingReceiptId) {
+        await axios.put(`/api/operations/voucher/${editingReceiptId}`, {
+          ...receiptForm,
+          category: cat,
+          depositToAccountId: depositId,
+          amount: Number(receiptForm.amount)
+        });
+        triggerToast('Receipt Voucher updated successfully');
+        setEditingReceiptId(null);
+      } else {
+        await axios.post('/api/operations/receipt', {
+          ...receiptForm,
+          category: cat,
+          depositToAccountId: depositId,
+          amount: Number(receiptForm.amount)
+        });
+        triggerToast('Receipt Voucher recorded successfully');
+      }
+
       setReceiptForm(prev => ({ ...prev, amount: '', refNo: '', partyName: '', remarks: '', customCategory: '' }));
       loadAccounts();
+      fetchRecentReceipts();
     } catch (err) {
-      triggerToast(err.response?.data?.message || 'Error recording Receipt Voucher', 'error');
+      triggerToast(err.response?.data?.message || 'Error saving Receipt Voucher', 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleEditReceipt = (rcpt) => {
+    setEditingReceiptId(rcpt._id);
+    setReceiptForm({
+      date: rcpt.date ? rcpt.date.split('T')[0] : new Date().toISOString().split('T')[0],
+      category: rcpt.category || 'Owner Capital Addition',
+      customCategory: '',
+      depositToAccountId: rcpt.toAccountId || '',
+      amount: rcpt.amount || '',
+      payMode: rcpt.payMode || 'cash',
+      refNo: rcpt.refNo || '',
+      partyName: rcpt.partyName || '',
+      remarks: rcpt.remarks || ''
+    });
+    triggerToast(`Loaded Receipt #${rcpt.voucherNo} for editing`);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleCancelEditReceipt = () => {
+    setEditingReceiptId(null);
+    setReceiptForm(prev => ({ ...prev, amount: '', refNo: '', partyName: '', remarks: '', customCategory: '' }));
+  };
+
+  const handleDeleteReceipt = async (rcptId, voucherNo) => {
+    if (!window.confirm(`Are you sure you want to delete Receipt #${voucherNo || 'this'}? This will remove the voucher and reverse its ledger balance.`)) {
+      return;
+    }
+    setLoading(true);
+    try {
+      await axios.delete(`/api/operations/voucher/${rcptId}`);
+      triggerToast(`Receipt #${voucherNo || ''} deleted successfully`);
+      if (editingReceiptId === rcptId) {
+        handleCancelEditReceipt();
+      }
+      loadAccounts();
+      fetchRecentReceipts();
+    } catch (err) {
+      triggerToast(err.response?.data?.message || 'Error deleting Receipt Voucher', 'error');
     } finally {
       setLoading(false);
     }
@@ -480,7 +562,7 @@ const Operations = () => {
                     {accounts.map(a => (
                       <option key={a._id} value={a._id}>{a.name} ({a.group.toUpperCase()})</option>
                     ))}
-                    <option value="__add_custom__" style={{ color: '#f59e0b', fontWeight: 'bold' }}>+ Add Custom Source Account...</option>
+                    <option value="__add_custom__" style={{ color: '#1a1208', fontWeight: 'bold' }}>+ Add Custom Source Account...</option>
                   </select>
                 ) : (
                   <div className="flex gap-1.5">
@@ -527,7 +609,7 @@ const Operations = () => {
                     {accounts.map(a => (
                       <option key={a._id} value={a._id}>{a.name} ({a.group.toUpperCase()})</option>
                     ))}
-                    <option value="__add_custom__" style={{ color: '#f59e0b', fontWeight: 'bold' }}>+ Add Custom Destination Account...</option>
+                    <option value="__add_custom__" style={{ color: '#1a1208', fontWeight: 'bold' }}>+ Add Custom Destination Account...</option>
                   </select>
                 ) : (
                   <div className="flex gap-1.5">
@@ -693,7 +775,7 @@ const Operations = () => {
                     {accounts.map(a => (
                       <option key={a._id} value={a._id}>{a.name} ({a.group.toUpperCase()})</option>
                     ))}
-                    <option value="__add_custom__" style={{ color: '#10b981', fontWeight: 'bold' }}>+ Add Custom Receiving Account...</option>
+                    <option value="__add_custom__" style={{ color: '#1a1208', fontWeight: 'bold' }}>+ Add Custom Receiving Account...</option>
                   </select>
                 ) : (
                   <div className="flex gap-1.5">
@@ -755,17 +837,166 @@ const Operations = () => {
                 />
               </div>
 
-              <div className="md:col-span-1 flex items-end">
+              <div className="md:col-span-1 flex items-end gap-2">
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold rounded-xl text-xs shadow-lg transition-all flex items-center justify-center space-x-2"
+                  className={`flex-1 py-2.5 text-white font-extrabold rounded-xl text-xs shadow-lg transition-all flex items-center justify-center space-x-1.5 cursor-pointer ${
+                    editingReceiptId
+                      ? 'bg-amber-600 hover:bg-amber-500 ring-2 ring-amber-400'
+                      : 'bg-emerald-600 hover:bg-emerald-500'
+                  }`}
                 >
-                  <ArrowDownLeft className="h-4 w-4" />
-                  <span>Save Receipt (Credit)</span>
+                  {editingReceiptId ? <Edit3 className="h-4 w-4" /> : <ArrowDownLeft className="h-4 w-4" />}
+                  <span>{editingReceiptId ? 'Update Receipt' : 'Save Receipt (Credit)'}</span>
                 </button>
+                {editingReceiptId && (
+                  <button
+                    type="button"
+                    onClick={handleCancelEditReceipt}
+                    className="px-3 py-2.5 bg-slate-800 hover:bg-slate-750 text-slate-300 font-bold rounded-xl text-xs transition-all cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                )}
+                {editingReceiptId && (
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteReceipt(editingReceiptId, 'Selected')}
+                    className="p-2.5 bg-rose-600 hover:bg-rose-500 text-white font-bold rounded-xl text-xs transition-all cursor-pointer"
+                    title="Delete this Receipt"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                )}
               </div>
             </form>
+          </div>
+
+          {/* RECENT RECEIPTS LIST & EDIT TABLE */}
+          <div className="glass-panel p-6 rounded-2xl border border-slate-800 shadow-xl space-y-4">
+            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-slate-855 pb-3">
+              <div>
+                <h4 className="text-sm font-bold text-slate-100 flex items-center space-x-2">
+                  <FileText className="h-4 w-4 text-emerald-400" />
+                  <span>Recent Receipt Vouchers ({recentReceipts.length})</span>
+                </h4>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Click Edit to modify or Delete to reverse any recorded receipt.
+                </p>
+              </div>
+              <div className="relative w-full sm:w-64">
+                <Search className="h-3.5 w-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+                <input
+                  type="text"
+                  placeholder="Search receipt #, party, remarks..."
+                  value={receiptSearchQuery}
+                  onChange={e => setReceiptSearchQuery(e.target.value)}
+                  className="w-full pl-8 pr-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+            </div>
+
+            <div className="overflow-x-auto rounded-xl border border-slate-850">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-950 text-slate-400 font-semibold border-b border-slate-850 text-[11px] uppercase tracking-wider">
+                  <tr>
+                    <th className="py-2.5 px-3">Voucher #</th>
+                    <th className="py-2.5 px-3">Date</th>
+                    <th className="py-2.5 px-3">Category / Head</th>
+                    <th className="py-2.5 px-3">Deposit To</th>
+                    <th className="py-2.5 px-3">Party Name</th>
+                    <th className="py-2.5 px-3 text-right">Amount (₹)</th>
+                    <th className="py-2.5 px-3">Remarks</th>
+                    <th className="py-2.5 px-3 text-center">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-850">
+                  {receiptsLoading ? (
+                    <tr>
+                      <td colSpan="8" className="py-8 text-center text-slate-500 italic">
+                        Loading receipts...
+                      </td>
+                    </tr>
+                  ) : recentReceipts.filter(rcpt => {
+                    if (!receiptSearchQuery.trim()) return true;
+                    const q = receiptSearchQuery.toLowerCase().trim();
+                    return (
+                      (rcpt.voucherNo || '').toLowerCase().includes(q) ||
+                      (rcpt.partyName || '').toLowerCase().includes(q) ||
+                      (rcpt.category || '').toLowerCase().includes(q) ||
+                      (rcpt.toAccountName || '').toLowerCase().includes(q) ||
+                      (rcpt.remarks || '').toLowerCase().includes(q) ||
+                      String(rcpt.amount || '').includes(q)
+                    );
+                  }).length === 0 ? (
+                    <tr>
+                      <td colSpan="8" className="py-8 text-center text-slate-500 italic">
+                        {receiptSearchQuery ? `No receipts match "${receiptSearchQuery}"` : 'No receipt vouchers recorded yet.'}
+                      </td>
+                    </tr>
+                  ) : (
+                    recentReceipts.filter(rcpt => {
+                      if (!receiptSearchQuery.trim()) return true;
+                      const q = receiptSearchQuery.toLowerCase().trim();
+                      return (
+                        (rcpt.voucherNo || '').toLowerCase().includes(q) ||
+                        (rcpt.partyName || '').toLowerCase().includes(q) ||
+                        (rcpt.category || '').toLowerCase().includes(q) ||
+                        (rcpt.toAccountName || '').toLowerCase().includes(q) ||
+                        (rcpt.remarks || '').toLowerCase().includes(q) ||
+                        String(rcpt.amount || '').includes(q)
+                      );
+                    }).map(rcpt => (
+                      <tr key={rcpt._id} className="hover:bg-slate-900/60 transition-colors">
+                        <td className="py-2.5 px-3 font-mono font-bold text-emerald-400">
+                          {rcpt.voucherNo}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-300 font-mono whitespace-nowrap">
+                          {rcpt.date ? new Date(rcpt.date).toLocaleDateString() : '-'}
+                        </td>
+                        <td className="py-2.5 px-3 font-semibold text-slate-200">
+                          {rcpt.category || 'Receipt'}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-300">
+                          {rcpt.toAccountName || '-'}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-200 font-medium">
+                          {rcpt.partyName || '-'}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-400 whitespace-nowrap">
+                          ₹{formatIndianCurrency(rcpt.amount || 0)}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-400 max-w-xs truncate" title={rcpt.remarks}>
+                          {rcpt.remarks || '-'}
+                        </td>
+                        <td className="py-2.5 px-3 text-center whitespace-nowrap">
+                          <div className="flex items-center justify-center space-x-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleEditReceipt(rcpt)}
+                              className="px-2.5 py-1 bg-amber-400 hover:bg-amber-300 text-black border border-amber-500 rounded-lg text-[11px] font-bold flex items-center space-x-1 transition-all cursor-pointer shadow-sm"
+                              title="Edit Receipt Voucher"
+                            >
+                              <Edit3 className="h-3 w-3 text-black stroke-[2.5]" />
+                              <span>Edit</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteReceipt(rcpt._id, rcpt.voucherNo)}
+                              className="p-1 text-rose-400 hover:text-rose-200 hover:bg-rose-950/40 border border-rose-800/60 rounded-lg transition-all cursor-pointer"
+                              title="Delete Receipt Voucher"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}

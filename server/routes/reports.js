@@ -4,6 +4,7 @@ const Deal = require('../models/Deal');
 const Transaction = require('../models/Transaction');
 const Customer = require('../models/Customer');
 const Group = require('../models/Group');
+const Operation = require('../models/Operation');
 const authMiddleware = require('../middleware/auth');
 const { calculateInterest, getDealYearlyBreakdown } = require('../utils/calculations');
 
@@ -396,6 +397,7 @@ router.get('/accounting-group-ledger', authMiddleware, async (req, res) => {
     deals.forEach(d => {
       rawLedger.push({
         type: 'Deal',
+        id: d._id,
         date: d.dealDate,
         no: d.dealNo,
         amount: d.dealAmount,
@@ -413,6 +415,7 @@ router.get('/accounting-group-ledger', authMiddleware, async (req, res) => {
     transactions.forEach(t => {
       rawLedger.push({
         type: 'Receipt',
+        id: t._id,
         date: t.tranDate,
         no: t.transactionNo,
         amount: t.totalPaid,
@@ -491,61 +494,137 @@ router.get('/period-report', authMiddleware, async (req, res) => {
       return res.status(400).json({ message: 'End date cannot be before start date' });
     }
 
-    const [dealsBefore, txsBefore, periodDeals, periodTransactions] = await Promise.all([
-      Deal.find({ companyId, dealDate: { $lt: periodStart } }),
-      Transaction.find({ companyId, tranDate: { $lt: periodStart } }),
-      Deal.find({ companyId, dealDate: { $gte: periodStart, $lte: periodEnd } }).populate('customerId'),
-      Transaction.find({ companyId, tranDate: { $gte: periodStart, $lte: periodEnd } }).populate('customerId')
+    const { syncDefaultLedgersAndOpenings, getAccountBalanceDetailed } = require('../utils/ledgerHelper');
+    const { cashAcc, girviSetup } = await syncDefaultLedgersAndOpenings(companyId);
+
+    const LedgerAccount = require('../models/LedgerAccount');
+    const actualCashAcc = cashAcc || await LedgerAccount.findOne({ name: 'Cash', group: 'cash', companyId });
+    if (!actualCashAcc) {
+      return res.status(404).json({ message: 'Cash ledger account not found' });
+    }
+
+    // Opening balance at the beginning of the period
+    const endOfPrev = new Date(periodStart.getTime() - 1);
+    const prevBal = await getAccountBalanceDetailed(actualCashAcc._id, companyId, endOfPrev);
+    const openingBalance = parseFloat((prevBal.closingBalance || 0).toFixed(2));
+
+    // Ledger transactions within period
+    const LedgerTransaction = require('../models/LedgerTransaction');
+    const periodTxs = await LedgerTransaction.find({
+      accountId: actualCashAcc._id,
+      companyId,
+      date: { $gte: periodStart, $lte: periodEnd }
+    }).sort({ date: 1, createdAt: 1, _id: 1 });
+
+    const dealIds = periodTxs.filter(t => t.refType === 'deal' && t.refId).map(t => t.refId);
+    const trnIds = periodTxs.filter(t => t.refType === 'transaction' && t.refId).map(t => t.refId);
+    const opIds = periodTxs.filter(t => t.refId && (t.refType === 'operation' || t.refType === 'manual' || !['deal', 'transaction'].includes(t.refType))).map(t => t.refId);
+
+    const [deals, transactions, operations] = await Promise.all([
+      dealIds.length > 0 ? Deal.find({ _id: { $in: dealIds }, companyId }).populate('customerId') : [],
+      trnIds.length > 0 ? Transaction.find({ _id: { $in: trnIds }, companyId }).populate('customerId dealId') : [],
+      opIds.length > 0 ? Operation.find({ _id: { $in: opIds }, companyId }) : []
     ]);
 
-    const GirviSetup = require('../models/GirviSetup');
-    const girviSetup = await GirviSetup.findOne({ companyId });
-    const storeOpeningCapital = (girviSetup && girviSetup.openingBalance !== undefined) ? girviSetup.openingBalance : 1500000;
+    const dealMap = new Map(deals.map(d => [String(d._id), d]));
+    const trnMap = new Map(transactions.map(t => [String(t._id), t]));
+    const opMap = new Map(operations.map(o => [String(o._id), o]));
 
-    const LedgerTransaction = require('../models/LedgerTransaction');
-    const pastLedgerTxs = await LedgerTransaction.find({
-      companyId,
-      refType: 'manual',
-      date: { $lt: periodStart }
-    });
-    const pastAdd = pastLedgerTxs.filter(t => t.type === 'add').reduce((s, t) => s + (t.amount || 0), 0);
-    const pastDeduct = pastLedgerTxs.filter(t => t.type === 'deduct').reduce((s, t) => s + (t.amount || 0), 0);
-
-    const totalDealsBefore = dealsBefore.reduce((sum, deal) => sum + Number(deal.dealAmount || 0), 0);
-    const totalReceivedBefore = txsBefore.reduce((sum, transaction) => sum + Number(transaction.totalPaid || 0), 0);
-    const openingBalance = Math.abs(parseFloat((storeOpeningCapital + totalReceivedBefore + pastAdd - totalDealsBefore - pastDeduct).toFixed(2)));
-
-    const events = [
-      ...periodDeals.map(deal => ({
-        date: deal.dealDate,
-        type: 'Deal',
-        customerName: deal.customerId?.name || 'Unknown',
-        refNo1: deal.refNo || deal.dealNo || '',
-        refNo2: deal.dealNo || '',
-        principalAmt: 0,
-        interestAmt: 0,
-        payAmt: Number(deal.dealAmount || 0),
-        balanceImpact: -Number(deal.dealAmount || 0)
-      })),
-      ...periodTransactions.map(transaction => ({
-        date: transaction.tranDate,
-        type: 'Receipt',
-        customerName: transaction.customerId?.name || 'Unknown',
-        refNo1: transaction.transactionNo || '',
-        refNo2: transaction.transactionNo || '',
-        principalAmt: Number(transaction.principle?.amountPaid || 0),
-        interestAmt: Number(transaction.compound?.amountPaid || 0),
-        payAmt: 0,
-        balanceImpact: Number(transaction.principle?.amountPaid || 0) + Number(transaction.compound?.amountPaid || 0)
-      }))
-    ].sort((a, b) => new Date(a.date) - new Date(b.date));
-
+    const rows = [];
     let runningBalance = openingBalance;
-    const rows = events.map((event, index) => {
-      runningBalance += event.balanceImpact;
-      const { balanceImpact, ...row } = event;
-      return { ...row, serial: index + 1, balance: Math.abs(parseFloat(runningBalance.toFixed(2))) };
-    });
+    let serial = 1;
+
+    for (const t of periodTxs) {
+      let type = t.type === 'add' ? 'Receipt' : 'Payment';
+      let customerName = 'Unknown';
+      let customerFather = '';
+      let customerMobile = '';
+      let customerAddress = '';
+      let customerCode = '';
+      let itemSummary = '';
+      let refNo1 = '';
+      let refNo2 = '';
+      let principalAmt = 0;
+      let interestAmt = 0;
+      let payAmt = 0;
+      const amt = Number(t.amount || 0);
+
+      if (t.refType === 'deal' && t.refId) {
+        const deal = dealMap.get(String(t.refId));
+        const cust = deal?.customerId;
+        type = 'Deal';
+        customerName = cust?.name || 'Customer';
+        customerFather = cust?.fatherHusbandName || '';
+        customerMobile = cust?.mobile || cust?.phone1 || '';
+        customerAddress = [cust?.address, cust?.city].filter(Boolean).join(', ') || cust?.area || '';
+        customerCode = cust?.customerCode ? String(cust.customerCode) : '';
+        itemSummary = (deal?.items || []).map(i => `${i.itemName || i.name || 'Gold'} (${i.grossWeight || 0}g)`).join(', ');
+        refNo1 = deal?.refNo || (deal?.dealNo ? `REF-${deal.dealNo}` : '');
+        refNo2 = deal?.dealNo || '';
+        payAmt = amt;
+        runningBalance -= amt;
+      } else if (t.refType === 'transaction' && t.refId) {
+        const trn = trnMap.get(String(t.refId));
+        const cust = trn?.customerId;
+        type = 'Receipt';
+        customerName = cust?.name || 'Customer';
+        customerFather = cust?.fatherHusbandName || '';
+        customerMobile = cust?.mobile || cust?.phone1 || '';
+        customerAddress = [cust?.address, cust?.city].filter(Boolean).join(', ') || cust?.area || '';
+        customerCode = cust?.customerCode ? String(cust.customerCode) : '';
+        refNo1 = trn?.transactionNo ? String(trn.transactionNo) : '';
+        refNo2 = trn?.transactionNo ? String(trn.transactionNo) : '';
+        principalAmt = Number(trn?.principle?.amountPaid || 0);
+        interestAmt = Number(trn?.compound?.amountPaid || 0);
+        if (principalAmt === 0 && interestAmt === 0) {
+          principalAmt = amt;
+        }
+        payAmt = 0;
+        runningBalance += amt;
+      } else {
+        const op = opMap.get(String(t.refId));
+        if (op) {
+          refNo1 = op.voucherNo || `V-${String(op._id).slice(-4)}`;
+          customerName = op.partyName || op.category || (t.type === 'add' ? 'Receipt Voucher' : 'Payment Voucher');
+          customerAddress = op.category || '';
+        } else {
+          customerName = t.particulars || t.remarks || (t.type === 'add' ? 'Receipt Entry' : 'Payment Entry');
+          refNo1 = t.refId ? `#${String(t.refId).slice(-6)}` : '-';
+        }
+
+        if (t.type === 'add') {
+          type = 'Receipt';
+          principalAmt = amt;
+          interestAmt = 0;
+          payAmt = 0;
+          runningBalance += amt;
+        } else {
+          type = 'Payment';
+          principalAmt = 0;
+          interestAmt = 0;
+          payAmt = amt;
+          runningBalance -= amt;
+        }
+      }
+
+      rows.push({
+        serial: serial++,
+        date: t.date,
+        type,
+        customerName,
+        customerFather,
+        customerMobile,
+        customerAddress,
+        customerCode,
+        itemSummary,
+        refNo1,
+        refNo2,
+        principalAmt: parseFloat(principalAmt.toFixed(2)),
+        interestAmt: parseFloat(interestAmt.toFixed(2)),
+        payAmt: parseFloat(payAmt.toFixed(2)),
+        balance: parseFloat(runningBalance.toFixed(2))
+      });
+    }
 
     const totals = rows.reduce((result, row) => ({
       principalAmt: result.principalAmt + row.principalAmt,
@@ -553,9 +632,11 @@ router.get('/period-report', authMiddleware, async (req, res) => {
       payAmt: result.payAmt + row.payAmt
     }), { principalAmt: 0, interestAmt: 0, payAmt: 0 });
 
-    Object.keys(totals).forEach(key => {
-      totals[key] = parseFloat(totals[key].toFixed(2));
-    });
+    totals.principalAmt = parseFloat(totals.principalAmt.toFixed(2));
+    totals.interestAmt = parseFloat(totals.interestAmt.toFixed(2));
+    totals.payAmt = parseFloat(totals.payAmt.toFixed(2));
+
+    const closingBalance = parseFloat(runningBalance.toFixed(2));
 
     res.json({
       reportType,
@@ -564,14 +645,13 @@ router.get('/period-report', authMiddleware, async (req, res) => {
       date: startDate,
       openingBalance,
       openingBalanceMode: girviSetup?.openingBalanceMode || 'cash',
-      openingBalanceCustomSource: girviSetup?.openingBalanceCustomSource || '',
       rows,
       totals,
-      closingBalance: Math.abs(parseFloat(runningBalance.toFixed(2)))
+      closingBalance
     });
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ message: 'Server error generating period report' });
+    console.error('Error generating period report:', err);
+    res.status(500).json({ message: 'Server error generating period report', error: err.message });
   }
 });
 
@@ -593,88 +673,140 @@ router.get('/day-report', authMiddleware, async (req, res) => {
     const dayEnd = new Date(targetDate);
     dayEnd.setUTCHours(23, 59, 59, 999);
 
-    const GirviSetup = require('../models/GirviSetup');
-    const girviSetup = await GirviSetup.findOne({ companyId });
-    const storeOpeningCapital = (girviSetup && girviSetup.openingBalance !== undefined) ? girviSetup.openingBalance : 1500000;
+    const { syncDefaultLedgersAndOpenings, getAccountBalanceDetailed } = require('../utils/ledgerHelper');
+    const { cashAcc, girviSetup } = await syncDefaultLedgersAndOpenings(companyId);
 
+    const LedgerAccount = require('../models/LedgerAccount');
+    const actualCashAcc = cashAcc || await LedgerAccount.findOne({ name: 'Cash', group: 'cash', companyId });
+    if (!actualCashAcc) {
+      return res.status(404).json({ message: 'Cash ledger account not found' });
+    }
+
+    // 1. Opening balance of the day = Cash Ledger closing balance at the end of the previous day
+    const endOfPrevDay = new Date(dayStart.getTime() - 1);
+    const prevDayBal = await getAccountBalanceDetailed(actualCashAcc._id, companyId, endOfPrevDay);
+    const openingBalance = parseFloat((prevDayBal.closingBalance || 0).toFixed(2));
+
+    // 2. Fetch all Cash Ledger transactions for the day in chronological order
     const LedgerTransaction = require('../models/LedgerTransaction');
-    const pastLedgerTxs = await LedgerTransaction.find({
+    const dayTxs = await LedgerTransaction.find({
+      accountId: actualCashAcc._id,
       companyId,
-      refType: 'manual',
-      date: { $lt: dayStart }
-    });
-    const pastAdd = pastLedgerTxs.filter(t => t.type === 'add').reduce((s, t) => s + (t.amount || 0), 0);
-    const pastDeduct = pastLedgerTxs.filter(t => t.type === 'deduct').reduce((s, t) => s + (t.amount || 0), 0);
+      date: { $gte: dayStart, $lte: dayEnd }
+    }).sort({ date: 1, createdAt: 1, _id: 1 });
 
-    const dealsBeforeDay = await Deal.find({
-      companyId,
-      dealDate: { $lt: dayStart }
-    });
-    const txsBeforeDay = await Transaction.find({
-      companyId,
-      tranDate: { $lt: dayStart }
-    });
+    // 3. Batch enrich referenced Deals, Transactions, Operations
+    const dealIds = dayTxs.filter(t => t.refType === 'deal' && t.refId).map(t => t.refId);
+    const trnIds = dayTxs.filter(t => t.refType === 'transaction' && t.refId).map(t => t.refId);
+    const opIds = dayTxs.filter(t => t.refId && (t.refType === 'operation' || t.refType === 'manual' || !['deal', 'transaction'].includes(t.refType))).map(t => t.refId);
 
-    const totalDealsBefore = dealsBeforeDay.reduce((s, d) => s + (d.dealAmount || 0), 0);
-    const totalReceivedBefore = txsBeforeDay.reduce((s, t) => s + (t.totalPaid || 0), 0);
-    const openingBalance = Math.abs(parseFloat((storeOpeningCapital + totalReceivedBefore + pastAdd - totalDealsBefore - pastDeduct).toFixed(2)));
+    const [deals, transactions, operations] = await Promise.all([
+      dealIds.length > 0 ? Deal.find({ _id: { $in: dealIds }, companyId }).populate('customerId') : [],
+      trnIds.length > 0 ? Transaction.find({ _id: { $in: trnIds }, companyId }).populate('customerId dealId') : [],
+      opIds.length > 0 ? Operation.find({ _id: { $in: opIds }, companyId }) : []
+    ]);
 
-    // ---------- Day Deals (new loans given) ----------
-    const dayDeals = await Deal.find({
-      companyId,
-      dealDate: { $gte: dayStart, $lte: dayEnd }
-    }).populate('customerId');
+    const dealMap = new Map(deals.map(d => [String(d._id), d]));
+    const trnMap = new Map(transactions.map(t => [String(t._id), t]));
+    const opMap = new Map(operations.map(o => [String(o._id), o]));
 
-    // ---------- Day Transactions (repayments) ----------
-    const dayTransactions = await Transaction.find({
-      companyId,
-      tranDate: { $gte: dayStart, $lte: dayEnd }
-    }).populate('customerId').sort({ transactionNo: 1 });
-
-    // ---------- Build report rows ----------
+    // 4. Build report rows matching the exact cash flow
     const rows = [];
-    let serial = 1;
     let runningBalance = openingBalance;
+    let serial = 1;
 
-    // Add new deals as rows (loans paid out = decreases balance)
-    dayDeals.forEach(d => {
-      const principal = d.dealAmount || 0;
-      runningBalance -= principal;
+    for (const t of dayTxs) {
+      let type = t.type === 'add' ? 'Receipt' : 'Payment';
+      let customerName = 'Unknown';
+      let customerFather = '';
+      let customerMobile = '';
+      let customerAddress = '';
+      let customerCode = '';
+      let itemSummary = '';
+      let refNo1 = '';
+      let refNo2 = '';
+      let principalAmt = 0;
+      let interestAmt = 0;
+      let payAmt = 0;
+      const amt = Number(t.amount || 0);
+
+      if (t.refType === 'deal' && t.refId) {
+        const deal = dealMap.get(String(t.refId));
+        const cust = deal?.customerId;
+        type = 'Deal';
+        customerName = cust?.name || 'Customer';
+        customerFather = cust?.fatherHusbandName || '';
+        customerMobile = cust?.mobile || cust?.phone1 || '';
+        customerAddress = [cust?.address, cust?.city].filter(Boolean).join(', ') || cust?.area || '';
+        customerCode = cust?.customerCode ? String(cust.customerCode) : '';
+        itemSummary = (deal?.items || []).map(i => `${i.itemName || i.name || 'Gold'} (${i.grossWeight || 0}g)`).join(', ');
+        refNo1 = deal?.refNo || (deal?.dealNo ? `REF-${deal.dealNo}` : '');
+        refNo2 = deal?.dealNo || '';
+        payAmt = amt;
+        runningBalance -= amt;
+      } else if (t.refType === 'transaction' && t.refId) {
+        const trn = trnMap.get(String(t.refId));
+        const cust = trn?.customerId;
+        type = 'Receipt';
+        customerName = cust?.name || 'Customer';
+        customerFather = cust?.fatherHusbandName || '';
+        customerMobile = cust?.mobile || cust?.phone1 || '';
+        customerAddress = [cust?.address, cust?.city].filter(Boolean).join(', ') || cust?.area || '';
+        customerCode = cust?.customerCode ? String(cust.customerCode) : '';
+        refNo1 = trn?.transactionNo ? String(trn.transactionNo) : '';
+        refNo2 = trn?.transactionNo ? String(trn.transactionNo) : '';
+        principalAmt = Number(trn?.principle?.amountPaid || 0);
+        interestAmt = Number(trn?.compound?.amountPaid || 0);
+        if (principalAmt === 0 && interestAmt === 0) {
+          principalAmt = amt;
+        }
+        payAmt = 0;
+        runningBalance += amt;
+      } else {
+        const op = opMap.get(String(t.refId));
+        if (op) {
+          refNo1 = op.voucherNo || `V-${String(op._id).slice(-4)}`;
+          customerName = op.partyName || op.category || (t.type === 'add' ? 'Receipt Voucher' : 'Payment Voucher');
+          customerAddress = op.category || '';
+        } else {
+          customerName = t.particulars || t.remarks || (t.type === 'add' ? 'Receipt Entry' : 'Payment Entry');
+          refNo1 = t.refId ? `#${String(t.refId).slice(-6)}` : '-';
+        }
+
+        if (t.type === 'add') {
+          type = 'Receipt';
+          principalAmt = amt;
+          interestAmt = 0;
+          payAmt = 0;
+          runningBalance += amt;
+        } else {
+          type = 'Payment';
+          principalAmt = 0;
+          interestAmt = 0;
+          payAmt = amt;
+          runningBalance -= amt;
+        }
+      }
+
       rows.push({
         serial: serial++,
-        type: 'Deal',
-        customerName: d.customerId ? d.customerId.name : 'Unknown',
-        refNo1: d.refNo || d.dealNo || '',
-        refNo2: d.dealNo || '',
-        principalAmt: 0,
-        interestAmt: 0,
-        payAmt: principal,
-        balance: Math.abs(parseFloat(runningBalance.toFixed(2)))
+        type,
+        customerName,
+        customerFather,
+        customerMobile,
+        customerAddress,
+        customerCode,
+        itemSummary,
+        refNo1,
+        refNo2,
+        principalAmt: parseFloat(principalAmt.toFixed(2)),
+        interestAmt: parseFloat(interestAmt.toFixed(2)),
+        payAmt: parseFloat(payAmt.toFixed(2)),
+        balance: parseFloat(runningBalance.toFixed(2))
       });
-    });
+    }
 
-    // Add transaction rows (repayments = increases balance)
-    dayTransactions.forEach(t => {
-      const principal = t.principle?.amountPaid || 0;
-      const interest = t.compound?.amountPaid || 0;
-      runningBalance += (principal + interest);
-      rows.push({
-        serial: serial++,
-        type: 'Receipt',
-        customerName: t.customerId ? t.customerId.name : 'Unknown',
-        refNo1: t.transactionNo || '',
-        refNo2: t.transactionNo || '',
-        principalAmt: principal,
-        interestAmt: interest,
-        payAmt: 0,
-        balance: Math.abs(parseFloat(runningBalance.toFixed(2)))
-      });
-    });
-
-    // Sort rows by serial (deals first by date, then txs)
-    rows.sort((a, b) => a.serial - b.serial);
-
-    // ---------- Totals ----------
+    // 5. Totals
     const totals = rows.reduce((acc, r) => ({
       principalAmt: acc.principalAmt + r.principalAmt,
       interestAmt: acc.interestAmt + r.interestAmt,
@@ -685,19 +817,19 @@ router.get('/day-report', authMiddleware, async (req, res) => {
     totals.interestAmt = parseFloat(totals.interestAmt.toFixed(2));
     totals.payAmt = parseFloat(totals.payAmt.toFixed(2));
 
-    const closingBalance = Math.abs(parseFloat(runningBalance.toFixed(2)));
+    const closingBalance = parseFloat(runningBalance.toFixed(2));
 
     res.json({
       date,
       openingBalance,
       rows,
       totals,
-      closingBalance
+      closingBalance,
+      openingBalanceMode: girviSetup?.openingBalanceMode || 'cash'
     });
-
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ message: 'Server error generating day report' });
+    console.error('Error generating day report:', err);
+    res.status(500).json({ message: 'Server error generating day report', error: err.message });
   }
 });
 

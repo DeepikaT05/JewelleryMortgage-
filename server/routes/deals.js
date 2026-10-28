@@ -218,6 +218,31 @@ router.post('/', authMiddleware, async (req, res) => {
     return res.status(400).json({ message: 'Customer, Deal Amount, and Paid Amount are required fields' });
   }
 
+  // Validate items and dealAmount
+  if (!Array.isArray(items) || items.length === 0) {
+    return res.status(400).json({ message: 'At least one jewellery item is required to create a deal' });
+  }
+
+  let computedTotalValue = 0;
+  items.forEach(item => {
+    const netWeight = parseFloat(((Number(item.grossWeight) || 0) - (Number(item.lessWeight) || 0)).toFixed(3));
+    const pureWeight = parseFloat((netWeight * ((Number(item.purityPercent) || 100) / 100)).toFixed(3));
+    const rate = Number(item.rate) || 0;
+    const estVal = Number(item.estimatedValue) || parseFloat((pureWeight * rate).toFixed(2));
+    computedTotalValue += estVal;
+  });
+  computedTotalValue = parseFloat(computedTotalValue.toFixed(2));
+
+  if (computedTotalValue <= 0) {
+    return res.status(400).json({ message: 'Jewellery items must have a valid estimated value greater than 0' });
+  }
+
+  if (Number(dealAmount) > computedTotalValue) {
+    return res.status(400).json({
+      message: `Deal Amount (₹${dealAmount}) cannot exceed Total Estimated Value (₹${computedTotalValue}). Kam ka hi amount deal ho sakta hai.`
+    });
+  }
+
   try {
     // Use the client-previewed code if it is a valid, unused 4-char code; otherwise generate one.
     let dealNo = typeof req.body.dealNo === 'string' ? req.body.dealNo.trim().toUpperCase() : '';
@@ -231,13 +256,13 @@ router.post('/', authMiddleware, async (req, res) => {
       refNo,
       customerId,
       items,
-      dealAmount,
+      dealAmount: Number(dealAmount),
       paidPercent,
-      paidAmount,
+      paidAmount: Number(paidAmount),
       interestRatePerMonth,
       returnPeriodMonths,
       payMode,
-      bankId: bankId || undefined,
+      bankId: (bankId && mongoose.Types.ObjectId.isValid(bankId)) ? bankId : undefined,
       chequeNo,
       chequeDate: chequeDate || undefined,
       location,
@@ -294,6 +319,47 @@ router.put('/:id', authMiddleware, async (req, res) => {
     const deal = await Deal.findOne({ _id: req.params.id, companyId: req.user.companyId });
     if (!deal) {
       return res.status(404).json({ message: 'Deal not found' });
+    }
+
+    // Validate dealAmount does not exceed total estimated value of items
+    const incomingItems = req.body.items !== undefined ? req.body.items : deal.items;
+    const incomingDealAmount = req.body.dealAmount !== undefined ? Number(req.body.dealAmount) : deal.dealAmount;
+    if (!Array.isArray(incomingItems) || incomingItems.length === 0) {
+      return res.status(400).json({ message: 'At least one jewellery item is required' });
+    }
+
+    let computedTotalValue = 0;
+    incomingItems.forEach(item => {
+      const netWeight = parseFloat(((Number(item.grossWeight) || 0) - (Number(item.lessWeight) || 0)).toFixed(3));
+      const pureWeight = parseFloat((netWeight * ((Number(item.purityPercent) || 100) / 100)).toFixed(3));
+      const rate = Number(item.rate) || 0;
+      const estVal = Number(item.estimatedValue) || parseFloat((pureWeight * rate).toFixed(2));
+      computedTotalValue += estVal;
+    });
+    computedTotalValue = parseFloat(computedTotalValue.toFixed(2));
+
+    if (computedTotalValue <= 0) {
+      return res.status(400).json({ message: 'Jewellery items must have a valid estimated value greater than 0' });
+    }
+
+    if (incomingDealAmount > computedTotalValue) {
+      return res.status(400).json({
+        message: `Deal Amount (₹${incomingDealAmount}) cannot exceed Total Estimated Value (₹${computedTotalValue}). Kam ka hi amount deal ho sakta hai.`
+      });
+    }
+
+    // Sanitize empty strings for ObjectId and Date fields
+    if (req.body.bankId === '' || !req.body.bankId || !mongoose.Types.ObjectId.isValid(req.body.bankId)) {
+      delete req.body.bankId;
+      deal.bankId = undefined;
+    }
+    if (req.body.chequeDate === '') {
+      delete req.body.chequeDate;
+      deal.chequeDate = undefined;
+    }
+    if (req.body.stopDate === '') {
+      delete req.body.stopDate;
+      deal.stopDate = undefined;
     }
 
     Object.assign(deal, req.body);

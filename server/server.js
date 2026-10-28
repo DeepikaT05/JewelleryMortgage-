@@ -30,6 +30,9 @@ app.use('/uploads', express.static(uploadsDir));
 // Connect to Database
 connectDB();
 
+// Initialize Redis Cache
+require('./utils/redisClient');
+
 // Database Seeding Logic
 const seedDatabase = async () => {
   try {

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import ConfirmationModal from '../components/ConfirmationModal';
 import Toast from '../components/Toast';
@@ -13,7 +13,10 @@ import {
   Save,
   Printer,
   Edit2,
-  XSquare
+  Edit3,
+  Copy,
+  XSquare,
+  ArrowLeft
 } from 'lucide-react';
 
 const getImageUrl = (url) => {
@@ -72,18 +75,21 @@ const DealMaster = () => {
   const [showItemModal, setShowItemModal] = useState(false);
   const [showGroupModal, setShowGroupModal] = useState(false);
   const [showCopyModal, setShowCopyModal] = useState(false);
+  const [showDealLookupModal, setShowDealLookupModal] = useState(false);
+  const [dealLookupSearch, setDealLookupSearch] = useState('');
 
-  const [newCustForm, setNewCustForm] = useState({ name: '', mobile: '', city: 'Mumbai', state: 'Maharashtra', interestType: 'simple', interestRate: 2.0 });
+  const [newCustForm, setNewCustForm] = useState({ name: '', fatherHusbandName: '', mobile: '', city: 'Mumbai', state: 'Maharashtra', interestType: 'simple', interestRate: 2.0 });
   const [newItemForm, setNewItemForm] = useState({ itemName: '', groupId: '' });
   const [newGroupForm, setNewGroupForm] = useState({ groupName: '', defaultRate: 0 });
   const [activeRowIndex, setActiveRowIndex] = useState(-1);
   const [copySearchQuery, setCopySearchQuery] = useState('');
 
-  // Separate customer lookup fields (Name / Mobile / ID). Selecting any one fills the rest.
+  // Separate customer lookup fields (Name / Father / Mobile / ID). Selecting any one fills the rest.
   const [custNameText, setCustNameText] = useState('');
+  const [custFatherText, setCustFatherText] = useState('');
   const [custMobileText, setCustMobileText] = useState('');
   const [custIdText, setCustIdText] = useState('');
-  const [custFocusField, setCustFocusField] = useState(null); // 'name' | 'mobile' | 'id' | null
+  const [custFocusField, setCustFocusField] = useState(null); // 'name' | 'father' | 'mobile' | 'id' | null
   const [custDropdownIdx, setCustDropdownIdx] = useState(-1); // keyboard highlight index
 
   const [form, setForm] = useState({
@@ -111,9 +117,11 @@ const DealMaster = () => {
     status: 'active'
   });
 
-  // Print Profile
+  // Print Profile & Deal Saved Modal
   const [printProfile, setPrintProfile] = useState(null);
   const [isPrintMode, setIsPrintMode] = useState(false);
+  const [showDealPrintModal, setShowDealPrintModal] = useState(false);
+  const [dealPrintModalData, setDealPrintModalData] = useState(null);
 
   const [defaultSettings, setDefaultSettings] = useState({
     defaultArea: '',
@@ -177,6 +185,7 @@ const DealMaster = () => {
 
       if (custObj) {
         setCustNameText(custObj.name || '');
+        setCustFatherText(custObj.fatherHusbandName || '');
         setCustMobileText(custObj.mobile || '');
         setCustIdText(custObj.idProofNumber || (custObj.customerCode ? String(custObj.customerCode) : ''));
         const fullAddr = [custObj.address, custObj.area, custObj.city, custObj.state].filter(Boolean).join(', ');
@@ -186,6 +195,7 @@ const DealMaster = () => {
       }
     } else {
       setCustNameText('');
+      setCustFatherText('');
       setCustMobileText('');
       setCustIdText('');
     }
@@ -195,6 +205,7 @@ const DealMaster = () => {
   const applyCustomerSelection = (c) => {
     handleCustomerChange(c._id);
     setCustNameText(c.name || '');
+    setCustFatherText(c.fatherHusbandName || '');
     setCustMobileText(c.mobile || '');
     setCustIdText(c.idProofNumber || (c.customerCode ? String(c.customerCode) : ''));
     
@@ -213,7 +224,17 @@ const DealMaster = () => {
   const getFilteredCustomers = (field) => {
     if (field === 'name') {
       const q = custNameText.toLowerCase();
-      return customers.filter(c => c.name && c.name.toLowerCase().includes(q));
+      return customers.filter(c => 
+        (c.name && c.name.toLowerCase().includes(q)) ||
+        (c.fatherHusbandName && c.fatherHusbandName.toLowerCase().includes(q))
+      );
+    }
+    if (field === 'father') {
+      const q = custFatherText.toLowerCase();
+      return customers.filter(c => 
+        (c.fatherHusbandName && c.fatherHusbandName.toLowerCase().includes(q)) ||
+        (c.name && c.name.toLowerCase().includes(q))
+      );
     }
     if (field === 'mobile') {
       const q = custMobileText.toLowerCase();
@@ -265,6 +286,7 @@ const DealMaster = () => {
   };
 
   const location = useLocation();
+  const navigate = useNavigate();
 
   const loadDealsList = async (targetDealParam) => {
     try {
@@ -302,26 +324,44 @@ const DealMaster = () => {
     init();
   }, [location.key, location.state]);
 
+  const handleGoBackToLedger = () => {
+    if (location.state?.statementContext) {
+      sessionStorage.setItem('reopen_ledger_ctx', JSON.stringify(location.state.statementContext));
+      window.dispatchEvent(new CustomEvent('reopen-ctrl-l-statement', {
+        detail: location.state.statementContext
+      }));
+    }
+    window.history.replaceState({}, '');
+    navigate(location.state?.statementContext?.fromPage || -1);
+  };
+
   // Return to Statement modal on Escape if opened from Ctrl+L Statement
   useEffect(() => {
     const handleEscapeBack = (e) => {
       if (e.key === 'Escape') {
+        // If ledger modal overlay or Ctrl+L lookup overlay is present, let Layout.jsx handle ESC
+        if (document.getElementById('ledger-modal-overlay') || document.getElementById('ctrl-l-lookup-overlay')) {
+          return;
+        }
         if (custFocusField) {
           setCustFocusField(null);
           setCustDropdownIdx(-1);
           return;
         }
-        if (location.state?.fromCtrlLStatement || location.state?.statementContext) {
-          e.preventDefault();
-          window.dispatchEvent(new CustomEvent('reopen-ctrl-l-statement', {
-            detail: location.state.statementContext
-          }));
+        if (showDealLookupModal) {
+          setShowDealLookupModal(false);
+          return;
         }
+      }
+      if (e.key === 'F3' || (e.ctrlKey && e.key.toLowerCase() === 'f')) {
+        e.preventDefault();
+        setShowDealLookupModal(true);
+        setDealLookupSearch('');
       }
     };
     window.addEventListener('keydown', handleEscapeBack, true);
     return () => window.removeEventListener('keydown', handleEscapeBack, true);
-  }, [location.state, custFocusField]);
+  }, [location.state, custFocusField, showDealLookupModal]);
 
   const fetchDealDetails = async (id) => {
     try {
@@ -333,6 +373,7 @@ const DealMaster = () => {
 
       if (custObj) {
         setCustNameText(custObj.name || '');
+        setCustFatherText(custObj.fatherHusbandName || '');
         setCustMobileText(custObj.mobile || '');
         setCustIdText(custObj.idProofNumber || (custObj.customerCode ? String(custObj.customerCode) : ''));
       }
@@ -421,6 +462,16 @@ const DealMaster = () => {
   const handleFinancialChange = (field, val) => {
     setForm(prev => {
       const next = { ...prev, [field]: val };
+      if (field === 'dealAmount') {
+        const inputAmt = Number(val || 0);
+        const maxAllowed = Number(prev.totalValue || 0);
+        if (maxAllowed > 0 && inputAmt > maxAllowed) {
+          triggerToast(`Deal Amount cannot exceed Jewellery Value (₹${formatIndianCurrency(maxAllowed)}). Kam ka hi amount dalein.`, 'error');
+          next.dealAmount = maxAllowed;
+        } else {
+          next.dealAmount = val === '' ? 0 : inputAmt;
+        }
+      }
       if (field === 'dealAmount' || field === 'paidPercent') {
         const amt = Number(next.dealAmount || 0);
         const pct = Number(next.paidPercent || 100);
@@ -519,15 +570,21 @@ const DealMaster = () => {
     }));
 
     setForm(prev => {
+      const sumVal = parseFloat(sumValue.toFixed(2));
+      let dAmount = Number(prev.dealAmount || 0);
+      if (dAmount <= 0 || dAmount > sumVal) {
+        dAmount = sumVal;
+      }
       const next = {
         ...prev,
         items: updatedItems,
         groupTotals,
-        totalValue: parseFloat(sumValue.toFixed(2)),
-        dealAmount: parseFloat(sumValue.toFixed(2))
+        totalValue: sumVal,
+        dealAmount: dAmount
       };
       const pct = Number(prev.paidPercent || 100);
       next.paidAmount = parseFloat((next.dealAmount * (pct / 100)).toFixed(2));
+      next.interestAmountPerMonth = parseFloat((next.dealAmount * (prev.interestRatePerMonth / 100)).toFixed(2));
       return next;
     });
   };
@@ -558,6 +615,10 @@ const DealMaster = () => {
       returnPeriodMonths: 12, payMode: 'cash', bankId: '', chequeNo: '',
       chequeDate: '', location: '', remarks: '', stopDate: '', status: 'active'
     });
+    setCustNameText('');
+    setCustFatherText('');
+    setCustMobileText('');
+    setCustIdText('');
     setDealIndex(-1);
     setIsEditMode(true);
     setIsNewRecord(true);
@@ -568,8 +629,27 @@ const DealMaster = () => {
       triggerToast('Customer and Deal Amount are required', 'error');
       return;
     }
+    const dAmt = toNumber(form.dealAmount);
+    const tVal = toNumber(form.totalValue);
+    if (tVal <= 0) {
+      triggerToast('Jewellery items must have a valid estimated value greater than 0', 'error');
+      return;
+    }
+    if (dAmt > tVal) {
+      triggerToast(`Deal Amount (₹${formatIndianCurrency(dAmt)}) cannot exceed Jewellery Value (₹${formatIndianCurrency(tVal)}). Kam ka hi amount dalein.`, 'error');
+      return;
+    }
+    const itemRemarks = (form.items || []).map((it) => it.remarks?.trim()).filter(Boolean).join('; ');
+    const effectiveRemarks = form.remarks?.trim() || itemRemarks || '';
+    if (!form.remarks && effectiveRemarks) {
+      setForm(prev => ({ ...prev, remarks: effectiveRemarks }));
+    }
     const payload = {
       ...form,
+      remarks: effectiveRemarks,
+      bankId: (form.bankId && form.bankId !== '') ? form.bankId : undefined,
+      chequeDate: form.chequeDate || undefined,
+      stopDate: form.stopDate || undefined,
       dealAmount: toNumber(form.dealAmount),
       paidPercent: toNumber(form.paidPercent),
       paidAmount: toNumber(form.paidAmount),
@@ -590,26 +670,36 @@ const DealMaster = () => {
       })),
     };
     try {
+      let savedDealId = form._id;
       if (!form._id) {
         // New deal
         const res = await axios.post('/api/deals', payload);
+        savedDealId = res.data._id;
         triggerToast('Deal saved successfully!');
-        // Refresh deal list for copy/reference
-        const listRes = await axios.get('/api/deals?limit=1000');
-        setDeals(listRes.data.deals);
-        // Auto-reset to a fresh new deal form
-        await handleAddNewDeal();
       } else {
         // Update existing deal
         const res = await axios.put(`/api/deals/${form._id}`, payload);
+        savedDealId = res.data._id;
         triggerToast('Deal updated successfully!');
-        // After update, reset to new deal ready state
-        const listRes = await axios.get('/api/deals?limit=1000');
-        setDeals(listRes.data.deals);
-        await handleAddNewDeal();
       }
+
+      // Refresh deal list for copy/reference
+      const listRes = await axios.get('/api/deals?limit=1000');
+      setDeals(listRes.data.deals);
+
+      // Open print voucher modal right in front of user and stay open until cut (X) is clicked
+      try {
+        const printRes = await axios.get(`/api/deals/${savedDealId}/print`);
+        setDealPrintModalData(printRes.data);
+      } catch (err) {
+        setDealPrintModalData({
+          deal: { ...payload, _id: savedDealId, dealNo: form.dealNo },
+          company: companyDetails
+        });
+      }
+      setShowDealPrintModal(true);
     } catch (err) {
-      triggerToast('Error saving deal', 'error');
+      triggerToast(err.response?.data?.message || 'Error saving deal', 'error');
     }
   };
 
@@ -639,9 +729,22 @@ const DealMaster = () => {
         _id: ''
       }));
       setShowCopyModal(false);
-      triggerToast('Copied deal configuration');
+      triggerToast('Copied deal configuration as a new deal');
     } catch (err) {
       triggerToast('Error copying deal', 'error');
+    }
+  };
+
+  const handleSelectDealForEdit = async (dealId) => {
+    setShowCopyModal(false);
+    setShowDealLookupModal(false);
+    try {
+      await fetchDealDetails(dealId);
+      setIsEditMode(true);
+      setIsNewRecord(false);
+      triggerToast('Deal loaded in Edit mode');
+    } catch (err) {
+      triggerToast('Error loading deal for editing', 'error');
     }
   };
 
@@ -660,6 +763,159 @@ const DealMaster = () => {
     }
   };
 
+  const handleCloseDealPrintModal = async () => {
+    setShowDealPrintModal(false);
+    setDealPrintModalData(null);
+    await handleAddNewDeal();
+  };
+
+  const handlePrintDealVoucher = (printData) => {
+    if (!printData) return;
+    const pd = printData.deal;
+    const pc = printData.company || companyDetails;
+    const pt = printData.terms || '';
+
+    const printWin = window.open('', '_blank');
+    if (!printWin) {
+      window.print();
+      return;
+    }
+
+    const itemsRowsHtml = (pd.items || []).map((it, idx) => `
+      <tr>
+        <td style="text-align:center;">${idx + 1}</td>
+        <td>${it.metalType || ''}</td>
+        <td><strong>${it.itemName || ''}</strong></td>
+        <td style="text-align:right;">${it.pcs || 1}</td>
+        <td style="text-align:right;">${(it.grossWeight || 0).toFixed(3)}g</td>
+        <td style="text-align:right;">${(it.lessWeight || 0).toFixed(3)}g</td>
+        <td style="text-align:right;"><strong>${(it.netWeight || 0).toFixed(3)}g</strong></td>
+        <td style="text-align:right;">${it.purityPercent || 0}%</td>
+        <td style="text-align:right;">${(it.pureWeight || 0).toFixed(3)}g</td>
+        <td style="text-align:right;"><strong>₹${formatIndianCurrency(it.estimatedValue || 0)}</strong></td>
+      </tr>
+    `).join('');
+
+    const totalPcs = (pd.items || []).reduce((sum, i) => sum + Number(i.pcs || 0), 0);
+    const totalGross = (pd.items || []).reduce((sum, i) => sum + Number(i.grossWeight || 0), 0).toFixed(3);
+    const totalNet = (pd.items || []).reduce((sum, i) => sum + Number(i.netWeight || 0), 0).toFixed(3);
+    const totalEst = (pd.items || []).reduce((sum, i) => sum + Number(i.estimatedValue || 0), 0);
+
+    printWin.document.write(`
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <title>Girvi Deal #${pd.dealNo} - ${pd.customerId?.name || ''}</title>
+          <style>
+            * { box-sizing: border-box; margin: 0; padding: 0; }
+            body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; padding: 20px; color: #000; font-size: 11px; }
+            .header { display: flex; justify-content: space-between; border-bottom: 2px solid #000; padding-bottom: 10px; margin-bottom: 12px; }
+            .comp-name { font-size: 20px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.5px; }
+            .deal-tag { border: 2px solid #000; padding: 4px 12px; text-align: center; }
+            .deal-no { font-size: 18px; font-weight: 900; }
+            .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; border: 1px solid #000; padding: 10px; margin-bottom: 12px; background: #fafafa; }
+            .section-title { font-weight: 800; font-size: 10px; text-transform: uppercase; border-bottom: 1px solid #ccc; padding-bottom: 3px; margin-bottom: 6px; }
+            table { width: 100%; border-collapse: collapse; margin-bottom: 14px; font-size: 10px; }
+            th, td { border: 1px solid #333; padding: 5px 6px; }
+            th { background: #eee; font-weight: bold; text-transform: uppercase; font-size: 9px; }
+            tfoot tr { background: #f0f0f0; font-weight: bold; }
+            .signatures { display: flex; justify-content: space-between; margin-top: 35px; padding-top: 10px; }
+            .sig-box { width: 40%; text-align: center; border-top: 1px solid #000; padding-top: 6px; font-weight: 600; font-size: 11px; }
+            @media print {
+              body { padding: 10px; }
+              @page { size: A4 portrait; margin: 10mm; }
+            }
+          </style>
+        </head>
+        <body>
+          <div class="header">
+            <div>
+              <div class="comp-name">${pc?.name || 'JEWELLERY MORTGAGE STORE'}</div>
+              <div style="font-size:11px;">${pc?.address || ''}${pc?.city ? ', ' + pc.city : ''}${pc?.pin ? ' - ' + pc.pin : ''}</div>
+              <div style="font-size:10px;">${pc?.phone ? 'Ph: ' + pc.phone : ''} ${pc?.gstin ? ' | GSTIN: ' + pc.gstin : ''}</div>
+            </div>
+            <div style="text-align:right;">
+              <div class="deal-tag">
+                <span style="font-size:9px;font-weight:bold;display:block;">DEAL VOUCHER</span>
+                <span class="deal-no">#${pd.dealNo}</span>
+              </div>
+              <div style="margin-top:4px;font-weight:600;">Date: ${new Date(pd.dealDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</div>
+            </div>
+          </div>
+
+          <div class="info-grid">
+            <div>
+              <div class="section-title">Borrower Details (ऋणी विवरण)</div>
+              <p style="font-size:13px;font-weight:bold;">${pd.customerId?.name || ''}</p>
+              ${pd.customerId?.fatherHusbandName ? `<p>S/o, W/o: <strong>${pd.customerId.fatherHusbandName}</strong></p>` : ''}
+              <p>Customer ID: <strong>#${pd.customerId?.customerCode || (pd.customerId?._id ? pd.customerId._id.slice(-6) : '')}</strong></p>
+              <p>Address: ${pd.customerId?.address || ''}${pd.customerId?.city ? ', ' + pd.customerId.city : ''}</p>
+              <p>Mobile: <strong>${pd.customerId?.mobile || '-'}</strong></p>
+            </div>
+            <div>
+              <div class="section-title">Pledge & Financial Terms (गिरवी ऋण विवरण)</div>
+              <p style="font-size:13px;font-weight:bold;color:#b45309;">Loan Amount: ₹${formatIndianCurrency(pd.dealAmount)}</p>
+              <p>Interest Rate: <strong>${pd.interestRatePerMonth}% / month</strong> (₹${formatIndianCurrency(pd.interestAmountPerMonth)}/mo)</p>
+              <p>Return Period: <strong>${pd.returnPeriodMonths || 12} Months</strong></p>
+              ${pd.refNo ? `<p>Reference / Deal Ref: <strong>${pd.refNo}</strong></p>` : ''}
+              ${pd.remarks ? `<p>Remarks: <em>${pd.remarks}</em></p>` : ''}
+            </div>
+          </div>
+
+          <div style="font-weight:bold;font-size:11px;margin-bottom:6px;text-transform:uppercase;">Pledged Collateral Items (गिरवी रखे जेवरात)</div>
+          <table>
+            <thead>
+              <tr>
+                <th style="width:4%;text-align:center;">#</th>
+                <th style="width:10%;">Metal</th>
+                <th style="width:28%;">Item Name</th>
+                <th style="width:6%;text-align:right;">Pcs</th>
+                <th style="width:10%;text-align:right;">Gross Wt</th>
+                <th style="width:10%;text-align:right;">Less Wt</th>
+                <th style="width:10%;text-align:right;">Net Wt</th>
+                <th style="width:7%;text-align:right;">Purity</th>
+                <th style="width:15%;text-align:right;">Est. Valuation</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${itemsRowsHtml}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td colspan="3" style="text-align:right;">TOTAL:</td>
+                <td style="text-align:right;">${totalPcs}</td>
+                <td style="text-align:right;">${totalGross}g</td>
+                <td></td>
+                <td style="text-align:right;">${totalNet}g</td>
+                <td></td>
+                <td style="text-align:right;font-size:11px;color:#000;">₹${formatIndianCurrency(totalEst)}</td>
+              </tr>
+            </tfoot>
+          </table>
+
+          ${pt ? `
+            <div style="border:1px solid #ccc;padding:8px;font-size:9px;color:#333;margin-top:10px;line-height:1.4;">
+              <strong>Terms & Conditions:</strong><br/>
+              ${pt}
+            </div>
+          ` : ''}
+
+          <div class="signatures">
+            <div class="sig-box">Borrower Signature (ऋणी के हस्ताक्षर)</div>
+            <div class="sig-box">For ${pc?.name || 'Authorised Signatory'}</div>
+          </div>
+
+          <script>
+            window.onload = function() {
+              window.print();
+            };
+          </script>
+        </body>
+      </html>
+    `);
+    printWin.document.close();
+  };
+
   const handleDealPrint = async () => {
     if (!form._id) {
       triggerToast('Save the deal before printing', 'error');
@@ -667,12 +923,8 @@ const DealMaster = () => {
     }
     try {
       const res = await axios.get(`/api/deals/${form._id}/print`);
-      setPrintProfile(res.data);
-      setIsPrintMode(true);
-      setTimeout(() => {
-        window.print();
-        setIsPrintMode(false);
-      }, 300);
+      setDealPrintModalData(res.data);
+      setShowDealPrintModal(true);
     } catch (err) {
       triggerToast('Error preparing receipt print', 'error');
     }
@@ -865,6 +1117,25 @@ const DealMaster = () => {
 
   return (
     <div className="space-y-6 font-sans">
+      {/* Return to Ledger Statement Banner */}
+      {location.state?.fromCtrlLStatement && (
+        <div className="bg-amber-950/40 border border-amber-600/40 rounded-xl px-4 py-2.5 flex items-center justify-between text-xs text-amber-300 shadow-lg animate-fade-in no-print">
+          <div className="flex items-center space-x-2">
+            <span className="font-bold">Opened from General Ledger Statement</span>
+            <span className="text-slate-400">| Press ESC to go back</span>
+          </div>
+          <button
+            id="return-to-ledger-button"
+            type="button"
+            onClick={handleGoBackToLedger}
+            className="px-3 py-1 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black rounded-lg transition-all shadow-md flex items-center space-x-1 cursor-pointer"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>← Return to Ledger (ESC)</span>
+          </button>
+        </div>
+      )}
+
       <div className="flex justify-between items-center no-print">
         <div>
           <h1 className="text-3xl font-extrabold tracking-tight text-white font-sans">Deal Master</h1>
@@ -873,37 +1144,103 @@ const DealMaster = () => {
       </div>
 
       <div className="space-y-6 no-print">
-        
         {/* Deal Parameters */}
         <div className="glass-panel p-6 rounded-2xl border border-slate-800 space-y-4">
-          <div className="flex justify-between items-center border-b border-slate-855 pb-2">
-            <h3 className="text-sm font-bold text-slate-350 uppercase">Deal Parameters</h3>
-            <div className="flex space-x-2 text-xs">
-              {companyDetails?.financialYearStart && (
-                <span className="bg-primary-600/10 px-3 py-1 rounded-md text-primary-400 font-bold border border-primary-600/20 font-mono">
-                  FY {(() => {
-                    const s = new Date(companyDetails.financialYearStart);
-                    const e = new Date(companyDetails.financialYearEnd || companyDetails.financialYearStart);
-                    return `${s.getFullYear()}-${String(e.getFullYear() % 100).padStart(2, '0')}`;
-                  })()}
+          <div className="flex flex-wrap justify-between items-center border-b border-slate-855 pb-2 gap-2">
+            <div className="flex items-center space-x-2">
+              <h3 className="text-sm font-bold text-slate-350 uppercase">Deal Parameters</h3>
+              {form._id && (
+                <span className="text-xs bg-amber-100 text-black border border-amber-400 px-2.5 py-0.5 rounded-full font-mono font-bold flex items-center gap-1 shadow-sm">
+                  <Edit3 className="h-3 w-3 text-black stroke-[2.5]" />
+                  Editing Deal #{form.dealNo}
                 </span>
               )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="bg-primary-600/10 px-3 py-1 rounded-md text-primary-400 font-bold border border-primary-600/20 font-mono">
+                FY {(() => {
+                  if (companyDetails?.financialYearStart && companyDetails?.financialYearEnd) {
+                    const s = new Date(companyDetails.financialYearStart);
+                    const e = new Date(companyDetails.financialYearEnd);
+                    return `${s.getFullYear()}-${String(e.getFullYear() % 100).padStart(2, '0')}`;
+                  }
+                  const now = new Date();
+                  const y = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+                  return `${y}-${String((y + 1) % 100).padStart(2, '0')}`;
+                })()}
+              </span>
               <span className="bg-slate-950 px-3 py-1 rounded-md text-amber-500 font-bold border border-slate-855 font-mono">
                 Deal No: {form.dealNo}
               </span>
-              {isEditMode && (
+
+              <button
+                type="button"
+                onClick={() => { setShowDealLookupModal(true); setDealLookupSearch(''); }}
+                className="px-3 py-1 bg-amber-400 hover:bg-amber-300 border border-amber-500 text-black font-bold rounded-md text-xs transition-all flex items-center space-x-1.5 shadow-sm cursor-pointer"
+                title="Search and edit past deals (F3 / Ctrl + F)"
+              >
+                <Search className="h-3.5 w-3.5 text-black stroke-[2.5]" />
+                <span className="text-black font-bold">Find / Edit Deal</span>
+                <span className="text-[10px] bg-black/15 text-black px-1.5 py-0.2 rounded font-mono font-bold">F3</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowCopyModal(true)}
+                className="px-3 py-1 bg-slate-900 hover:bg-slate-850 border border-slate-800 text-amber-400 rounded-md font-semibold transition-all flex items-center space-x-1 cursor-pointer"
+                title="Copy configuration from an existing deal"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                <span>Copy from deal</span>
+              </button>
+
+              {form._id && (
                 <button
                   type="button"
-                  onClick={() => setShowCopyModal(true)}
-                  className="px-3 bg-slate-900 hover:bg-slate-850 border border-slate-800 text-amber-400 rounded-md font-semibold transition-all"
+                  onClick={handleAddNewDeal}
+                  className="px-3 py-1 bg-white hover:bg-slate-100 border border-slate-400 text-black font-bold rounded-md text-xs transition-all flex items-center space-x-1 cursor-pointer shadow-sm"
+                  title="Clear and create a new deal"
                 >
-                  Copy from deal
+                  <Plus className="h-3.5 w-3.5 text-black stroke-[2.5]" />
+                  <span>+ New Deal</span>
                 </button>
               )}
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 text-xs">
+          {/* Edit Mode Banner */}
+          {form._id && (
+            <div className="bg-amber-100/90 border border-amber-400 rounded-lg px-3 py-1.5 flex flex-wrap items-center justify-between text-xs text-black shadow-sm mb-2">
+              <div className="flex items-center space-x-2.5">
+                <span className="font-extrabold bg-amber-500 text-black px-2.5 py-0.5 rounded text-[11px] tracking-wider uppercase flex items-center gap-1 shadow-sm">
+                  <Edit3 className="h-3 w-3 text-black stroke-[2.5]" />
+                  EDITING DEAL #{form.dealNo}
+                </span>
+                <span className="text-slate-400 font-bold">|</span>
+                <span className="text-black font-bold">Customer: <strong className="text-black font-extrabold">{custNameText || '—'}</strong></span>
+                {custFatherText && (
+                  <>
+                    <span className="text-slate-400 font-bold">|</span>
+                    <span className="text-black font-medium">Father's Name: <strong className="text-black font-bold">{custFatherText}</strong></span>
+                  </>
+                )}
+              </div>
+              <div className="flex items-center space-x-2.5">
+                <span className="text-[11px] text-black font-bold italic">Saving will update this deal in-place</span>
+                <button
+                  type="button"
+                  onClick={handleAddNewDeal}
+                  className="px-2.5 py-1 bg-white hover:bg-slate-100 text-black font-bold rounded text-xs flex items-center space-x-1 border border-slate-400 transition-all cursor-pointer shadow-sm"
+                  title="Exit edit mode and start a new deal"
+                >
+                  <Plus className="h-3.5 w-3.5 text-black stroke-[2.5]" />
+                  <span className="text-black font-bold">New Deal</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3 text-xs">
             {/* Customer Name lookup */}
             <div className="relative">
               <label className="block text-slate-400 font-semibold mb-1">Customer Name *</label>
@@ -937,7 +1274,12 @@ const DealMaster = () => {
                             onTouchStart={(e) => { e.preventDefault(); applyCustomerSelection(c); }}
                             className={`p-3 text-xs cursor-pointer flex justify-between items-center ${i === custDropdownIdx ? 'bg-primary-700/40 text-white' : 'text-slate-300 hover:bg-slate-900'}`}
                           >
-                            <span className="font-semibold text-slate-200">{c.name}</span>
+                            <div>
+                              <span className="font-semibold text-slate-200 block">{c.name}</span>
+                              {c.fatherHusbandName && (
+                                <span className="text-[10px] text-amber-400/90 font-medium">S/o: {c.fatherHusbandName}</span>
+                              )}
+                            </div>
                             <span className="text-[10px] text-slate-400 font-mono">{c.mobile || 'No mobile'}</span>
                           </div>
                         ))}
@@ -980,8 +1322,10 @@ const DealMaster = () => {
                           onTouchStart={(e) => { e.preventDefault(); applyCustomerSelection(c); }}
                           className={`p-3 text-xs cursor-pointer flex justify-between items-center ${i === custDropdownIdx ? 'bg-primary-700/40 text-white' : 'text-slate-300 hover:bg-slate-900'}`}
                         >
-                          <span className="font-mono text-slate-200">{c.mobile}</span>
-                          <span className="text-[10px] text-slate-400">{c.name}</span>
+                          <div>
+                            <span className="font-mono text-slate-200 block">{c.mobile}</span>
+                            <span className="text-[10px] text-slate-400">{c.name} {c.fatherHusbandName ? `(S/o: ${c.fatherHusbandName})` : ''}</span>
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -1022,8 +1366,54 @@ const DealMaster = () => {
                           onTouchStart={(e) => { e.preventDefault(); applyCustomerSelection(c); }}
                           className={`p-3 text-xs cursor-pointer flex justify-between items-center ${i === custDropdownIdx ? 'bg-primary-700/40 text-white' : 'text-slate-300 hover:bg-slate-900'}`}
                         >
-                          <span className="font-mono text-slate-200">{c.idProofNumber || `#${c.customerCode}`}</span>
-                          <span className="text-[10px] text-slate-400">{c.name}</span>
+                          <div>
+                            <span className="font-mono text-slate-200 block">{c.idProofNumber || `#${c.customerCode}`}</span>
+                            <span className="text-[10px] text-slate-400">{c.name} {c.fatherHusbandName ? `(S/o: ${c.fatherHusbandName})` : ''}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
+              </div>
+            </div>
+
+            {/* Customer Father's Name lookup / input */}
+            <div className="relative">
+              <label className="block text-slate-400 font-semibold mb-1">Father's Name</label>
+              <div className="relative">
+                <input
+                  type="text"
+                  disabled={false}
+                  placeholder="Father's / Husband's Name"
+                  value={custFatherText}
+                  onChange={(e) => {
+                    setCustFatherText(e.target.value);
+                    setCustFocusField('father');
+                    setCustDropdownIdx(-1);
+                  }}
+                  onFocus={() => setCustFocusField('father')}
+                  onBlur={() => setTimeout(() => { setCustFocusField(null); setCustDropdownIdx(-1); }, 250)}
+                  onKeyDown={(e) => handleCustKeyDown(e, 'father')}
+                  className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-lg text-sm text-slate-200 placeholder-slate-600 focus:outline-none focus:border-primary-500"
+                />
+                {custFocusField === 'father' && (() => {
+                  const list = getFilteredCustomers('father');
+                  if (!list.length) return null;
+                  return (
+                    <div className="absolute left-0 right-0 mt-1 max-h-60 overflow-y-auto bg-slate-955 border border-slate-800 rounded-xl shadow-2xl z-50 divide-y divide-slate-850">
+                      {list.map((c, i) => (
+                        <div
+                          key={c._id}
+                          onMouseDown={(e) => { e.preventDefault(); applyCustomerSelection(c); }}
+                          onTouchStart={(e) => { e.preventDefault(); applyCustomerSelection(c); }}
+                          className={`p-3 text-xs cursor-pointer flex justify-between items-center ${i === custDropdownIdx ? 'bg-primary-700/40 text-white' : 'text-slate-300 hover:bg-slate-900'}`}
+                        >
+                          <div>
+                            <span className="font-semibold text-slate-200 block">{c.fatherHusbandName || 'No father name'}</span>
+                            <span className="text-[10px] text-slate-400">Borrower: {c.name}</span>
+                          </div>
+                          <span className="text-[10px] text-slate-400 font-mono">{c.mobile || ''}</span>
                         </div>
                       ))}
                     </div>
@@ -1331,16 +1721,50 @@ const DealMaster = () => {
 
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div className="col-span-2">
-                <label className="block text-slate-400 font-semibold mb-0.5 text-[10px]">Deal Amount : *</label>
+                <div className="flex justify-between items-center mb-0.5">
+                  <label className="block text-slate-400 font-semibold text-[10px]">Deal Amount : *</label>
+                  {form.totalValue > 0 && (
+                    <span className="text-[10px] text-amber-400 font-mono font-bold">
+                      Max: ₹{formatIndianCurrency(form.totalValue)}
+                    </span>
+                  )}
+                </div>
                 <input
                   type="text"
                   inputMode="decimal"
                   disabled={false}
                   value={form.dealAmount === 0 ? '' : form.dealAmount}
-                  onChange={(e) => handleFinancialChange('dealAmount', sanitizeNumericInput(e.target.value))}
+                  onChange={(e) => {
+                    const cleanVal = sanitizeNumericInput(e.target.value);
+                    const numVal = Number(cleanVal || 0);
+                    const maxAllowed = Number(form.totalValue || 0);
+                    if (maxAllowed > 0 && numVal > maxAllowed) {
+                      triggerToast(`Deal Amount cannot exceed Jewellery Value (₹${formatIndianCurrency(maxAllowed)}). Kam ka hi amount dalein.`, 'error');
+                      handleFinancialChange('dealAmount', maxAllowed);
+                      return;
+                    }
+                    handleFinancialChange('dealAmount', cleanVal);
+                  }}
+                  onBlur={() => {
+                    const maxVal = Number(form.totalValue || 0);
+                    const curVal = Number(form.dealAmount || 0);
+                    if (maxVal > 0 && curVal > maxVal) {
+                      triggerToast(`Deal Amount capped at ₹${formatIndianCurrency(maxVal)}`, 'error');
+                      handleFinancialChange('dealAmount', maxVal);
+                    }
+                  }}
                   placeholder="Enter deal amount"
-                  className="w-full py-1 px-2.5 h-7.5 bg-slate-900 border border-slate-800 rounded-md text-xs text-emerald-400 font-mono font-bold placeholder-slate-600 focus:outline-none"
+                  className={`w-full py-1 px-2.5 h-7.5 bg-slate-900 border rounded-md text-xs font-mono font-bold placeholder-slate-600 focus:outline-none ${
+                    form.totalValue > 0 && Number(form.dealAmount || 0) > Number(form.totalValue)
+                      ? 'border-rose-500 text-rose-400'
+                      : 'border-slate-800 text-emerald-400'
+                  }`}
                 />
+                {form.totalValue > 0 && Number(form.dealAmount || 0) > Number(form.totalValue) && (
+                  <span className="text-[9px] text-rose-400 block mt-0.5 font-semibold">
+                    Amount cannot exceed ₹{formatIndianCurrency(form.totalValue)} (Kam ka hi amount deal hoga)
+                  </span>
+                )}
               </div>
 
               <div>
@@ -1417,6 +1841,21 @@ const DealMaster = () => {
                   className="w-full py-0.5 px-2 h-7 bg-slate-900 border border-slate-800 rounded-md text-xs text-slate-100 focus:outline-none"
                 />
               </div>
+
+              <div className="col-span-2 md:col-span-3">
+                <label className="block text-amber-400 font-semibold mb-0.5 text-[10px] flex items-center justify-between">
+                  <span>Deal Remarks / Special Notes :</span>
+                  <span className="text-[9px] text-slate-500 font-normal">Shows during Transaction</span>
+                </label>
+                <input
+                  type="text"
+                  disabled={false}
+                  value={form.remarks || ''}
+                  onChange={(e) => setForm({ ...form, remarks: e.target.value })}
+                  placeholder="e.g. 2 Gold Bangles, customer special note, condition..."
+                  className="w-full py-0.5 px-2 h-7 bg-slate-900 border border-slate-800 focus:border-amber-400 rounded-md text-xs text-amber-200 placeholder-slate-600 focus:outline-none"
+                />
+              </div>
             </div>
 
             {/* Action Buttons Anchored to Bottom Right */}
@@ -1425,10 +1864,14 @@ const DealMaster = () => {
                 id="toolbar-save-button"
                 type="button"
                 onClick={handleSaveDeal}
-                className="flex items-center gap-1.5 px-4 py-2 bg-primary-600 hover:bg-primary-500 text-white rounded-lg text-xs font-bold shadow-md transition-all"
+                className={`flex items-center gap-1.5 px-4 py-2 text-white rounded-lg text-xs font-bold shadow-md transition-all cursor-pointer ${
+                  form._id
+                    ? 'bg-amber-600 hover:bg-amber-500 font-extrabold ring-1 ring-amber-400'
+                    : 'bg-primary-600 hover:bg-primary-500'
+                }`}
               >
-                <Save className="h-3.5 w-3.5" />
-                <span>Save Deal</span>
+                {form._id ? <Edit3 className="h-3.5 w-3.5" /> : <Save className="h-3.5 w-3.5" />}
+                <span>{form._id ? 'Update Deal' : 'Save Deal'}</span>
               </button>
 
               <button
@@ -1458,8 +1901,8 @@ const DealMaster = () => {
           </div>
         </div>
 
-        {/* Company clock footer panel */}
-        <div className="mt-8 border-t border-slate-850 pt-6 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs text-slate-500 font-sans">
+        {/* Company clock footer panel (hidden on mobile to prevent overlap) */}
+        <div className="hidden md:grid mt-8 border-t border-slate-850 pt-6 grid-cols-1 md:grid-cols-2 gap-4 text-xs text-slate-500 font-sans no-print">
           <div>
             <p className="font-bold text-slate-350 uppercase tracking-wider">{companyDetails?.name || 'INDRAVIAJY ENT & JWELLERY-JIJI'}</p>
             <p className="text-slate-450">{companyDetails?.address || 'BORI'}</p>
@@ -1503,6 +1946,16 @@ const DealMaster = () => {
                   value={newCustForm.name}
                   onChange={(e) => setNewCustForm({ ...newCustForm, name: e.target.value })}
                   placeholder="Full name"
+                  className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-lg text-sm text-slate-100 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 font-semibold mb-1">Father's / Husband's Name</label>
+                <input
+                  type="text"
+                  value={newCustForm.fatherHusbandName || ''}
+                  onChange={(e) => setNewCustForm({ ...newCustForm, fatherHusbandName: e.target.value })}
+                  placeholder="Father's or husband's name"
                   className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-lg text-sm text-slate-100 focus:outline-none"
                 />
               </div>
@@ -1620,49 +2073,101 @@ const DealMaster = () => {
         </div>
       )}
 
-      {/* COPY DEAL MODAL */}
-      {showCopyModal && (
+      {/* FIND / EDIT / COPY DEAL MODAL */}
+      {(showCopyModal || showDealLookupModal) && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
-          <div className="w-full max-w-md p-6 glass-panel rounded-2xl border border-slate-850 shadow-2xl">
+          <div className="w-full max-w-lg p-6 glass-panel rounded-2xl border border-slate-850 shadow-2xl">
             <div className="flex justify-between items-center mb-4 border-b border-slate-855 pb-2">
-              <h3 className="text-base font-bold text-slate-200">Copy Configuration from Deal</h3>
-              <button onClick={() => setShowCopyModal(false)} className="text-slate-400 hover:text-slate-250">
+              <div>
+                <h3 className="text-base font-bold text-slate-100 flex items-center gap-2">
+                  <Search className="h-4 w-4 text-amber-400" />
+                  <span>Find &amp; Edit Deal / Copy Deal</span>
+                </h3>
+                <p className="text-[11px] text-slate-400">Search past deals to edit in-place or copy to a new deal</p>
+              </div>
+              <button 
+                onClick={() => { setShowCopyModal(false); setShowDealLookupModal(false); }} 
+                className="text-slate-400 hover:text-white p-1 rounded-lg"
+              >
                 <X className="h-5 w-5" />
               </button>
             </div>
             
-            <div className="relative mb-4">
+            <div className="relative mb-3">
               <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-500">
                 <Search className="h-4 w-4" />
               </div>
               <input
                 type="text"
-                value={copySearchQuery}
-                onChange={(e) => setCopySearchQuery(e.target.value)}
-                placeholder="Search deal..."
-                className="w-full pl-10 pr-4 py-2 bg-slate-900 border border-slate-800 rounded-xl text-xs text-slate-100 focus:outline-none"
+                autoFocus
+                value={dealLookupSearch || copySearchQuery}
+                onChange={(e) => {
+                  setDealLookupSearch(e.target.value);
+                  setCopySearchQuery(e.target.value);
+                }}
+                placeholder="Search by Deal #, Customer Name, Father's Name, Mobile..."
+                className="w-full pl-10 pr-4 py-2 bg-slate-900 border border-slate-800 rounded-xl text-xs text-slate-100 focus:outline-none focus:border-amber-400"
               />
             </div>
 
-            <div className="max-h-60 overflow-y-auto space-y-1.5 divide-y divide-slate-900 pr-1">
+            <div className="max-h-80 overflow-y-auto space-y-2 divide-y divide-slate-850/50 pr-1">
               {deals
-                .filter(d => 
-                  String(d.dealNo).includes(copySearchQuery) || 
-                  d.customerId?.name?.toLowerCase().includes(copySearchQuery.toLowerCase()) ||
-                  (d.customerId?.idProofNumber && d.customerId.idProofNumber.toLowerCase().includes(copySearchQuery.toLowerCase()))
-                )
+                .filter(d => {
+                  const q = (dealLookupSearch || copySearchQuery).toLowerCase();
+                  if (!q) return true;
+                  return (
+                    String(d.dealNo).toLowerCase().includes(q) || 
+                    String(d.refNo || '').toLowerCase().includes(q) || 
+                    d.customerId?.name?.toLowerCase().includes(q) ||
+                    d.customerId?.fatherHusbandName?.toLowerCase().includes(q) ||
+                    d.customerId?.mobile?.toLowerCase().includes(q) ||
+                    (d.customerId?.idProofNumber && d.customerId.idProofNumber.toLowerCase().includes(q))
+                  );
+                })
                 .map(d => (
-                  <button
+                  <div
                     key={d._id}
-                    onClick={() => handleCopyDeal(d._id)}
-                    className="w-full text-left p-2.5 hover:bg-slate-800/40 text-slate-350 hover:text-white rounded-lg text-xs flex justify-between items-center"
+                    className="pt-2 flex flex-wrap justify-between items-center gap-2 hover:bg-slate-900/40 p-2 rounded-lg"
                   >
                     <div>
-                      <span className="font-semibold block">{d.customerId?.name}</span>
-                      <span className="text-[10px] text-slate-500">Amount: ₹{formatIndianCurrency(d.dealAmount)}</span>
+                      <div className="flex items-center space-x-2">
+                        <span className="font-bold text-slate-100">{d.customerId?.name || '—'}</span>
+                        {d.customerId?.fatherHusbandName && (
+                          <span className="text-[10px] text-amber-400/90 font-medium">S/o: {d.customerId.fatherHusbandName}</span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-400 mt-0.5">
+                        <span className="font-mono text-amber-400 font-bold">Deal #{d.dealNo}</span>
+                        <span>•</span>
+                        <span className="font-mono text-emerald-400 font-bold">₹{formatIndianCurrency(d.dealAmount)}</span>
+                        <span>•</span>
+                        <span>{d.dealDate ? new Date(d.dealDate).toLocaleDateString('en-IN') : ''}</span>
+                        <span className={`px-1.5 py-0.2 rounded text-[9px] font-bold uppercase ${d.status === 'settled' ? 'bg-slate-800 text-slate-400' : 'bg-emerald-950/60 text-emerald-400'}`}>
+                          {d.status || 'active'}
+                        </span>
+                      </div>
                     </div>
-                    <span className="font-mono text-amber-500 text-[10px] font-bold">#{d.dealNo}</span>
-                  </button>
+                    <div className="flex items-center space-x-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleSelectDealForEdit(d._id)}
+                        className="px-2.5 py-1 bg-amber-400 hover:bg-amber-300 text-black font-extrabold rounded-md text-[11px] shadow-sm flex items-center space-x-1 cursor-pointer"
+                        title="Edit this deal in-place (updates the existing deal)"
+                      >
+                        <Edit3 className="h-3 w-3 text-black stroke-[2.5]" />
+                        <span>Edit Deal</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyDeal(d._id)}
+                        className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold rounded-md text-[11px] border border-slate-700 flex items-center space-x-1 cursor-pointer"
+                        title="Copy items into a fresh deal"
+                      >
+                        <Copy className="h-3 w-3 text-slate-300" />
+                        <span>Copy as New</span>
+                      </button>
+                    </div>
+                  </div>
                 ))}
             </div>
           </div>
@@ -1676,6 +2181,205 @@ const DealMaster = () => {
         onConfirm={handleConfirmDeleteDeal}
         onCancel={() => setConfirmDeleteOpen(false)}
       />
+
+      {/* DEAL SAVED / PRINT VOUCHER MODAL */}
+      {showDealPrintModal && dealPrintModalData && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-2 sm:p-4 animate-fade-in no-print">
+          <div className="w-full max-w-4xl bg-slate-950 border-2 border-amber-500/50 rounded-2xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden">
+            {/* Modal Header */}
+            <div className="flex justify-between items-center px-4 sm:px-6 py-3.5 bg-gradient-to-r from-slate-900 via-slate-850 to-slate-900 border-b border-amber-500/30">
+              <div className="flex items-center space-x-2.5">
+                <div className="p-2 bg-amber-500/20 text-amber-400 rounded-xl border border-amber-500/30">
+                  <Printer className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-white flex items-center gap-2">
+                    <span>Girvi Deal Voucher</span>
+                    <span className="text-xs font-mono bg-amber-500/20 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded">
+                      #{dealPrintModalData.deal?.dealNo}
+                    </span>
+                  </h3>
+                  <p className="text-xs text-slate-400">Review &amp; print voucher. Click close (X) when finished.</p>
+                </div>
+              </div>
+              <div className="flex items-center space-x-2">
+                <button
+                  type="button"
+                  onClick={() => handlePrintDealVoucher(dealPrintModalData)}
+                  className="px-3.5 py-1.5 bg-amber-600 hover:bg-amber-500 text-slate-950 font-black rounded-lg text-xs flex items-center space-x-1.5 shadow-lg shadow-amber-600/30 transition-all cursor-pointer"
+                  title="Print to WiFi / Network / USB Printer"
+                >
+                  <Printer className="h-4 w-4" />
+                  <span>Print Receipt</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCloseDealPrintModal}
+                  className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+                  title="Close (Cut)"
+                >
+                  <X className="h-6 w-6" />
+                </button>
+              </div>
+            </div>
+
+            {/* Modal Content - Scrollable Printable Voucher Sheet */}
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-slate-900/60">
+              <div className="bg-white text-black p-6 sm:p-8 rounded-xl shadow-lg border border-gray-300 text-xs font-sans max-w-3xl mx-auto">
+                {/* Header */}
+                <div className="flex justify-between items-start border-b-2 border-black pb-4 mb-4">
+                  <div>
+                    <h1 className="text-2xl font-black uppercase tracking-wider text-black">
+                      {dealPrintModalData.company?.name || companyDetails?.name || 'JEWELLERY MORTGAGE STORE'}
+                    </h1>
+                    <p className="text-xs text-gray-700">
+                      {dealPrintModalData.company?.address || companyDetails?.address || ''}
+                      {(dealPrintModalData.company?.city || companyDetails?.city) ? `, ${dealPrintModalData.company?.city || companyDetails?.city}` : ''}
+                    </p>
+                    <p className="text-xs text-gray-600 mt-0.5">
+                      {(dealPrintModalData.company?.phone || companyDetails?.phone) && `Ph: ${dealPrintModalData.company?.phone || companyDetails?.phone}`}
+                      {(dealPrintModalData.company?.gstin || companyDetails?.gstin) && ` | GSTIN: ${dealPrintModalData.company?.gstin || companyDetails?.gstin}`}
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <div className="border-2 border-black px-3 py-1 text-center bg-amber-50">
+                      <span className="text-[10px] block font-bold uppercase text-gray-700">DEAL NO</span>
+                      <h2 className="text-lg font-black uppercase text-black font-mono">#{dealPrintModalData.deal?.dealNo}</h2>
+                    </div>
+                    <p className="mt-1 font-semibold text-black">
+                      Date: {dealPrintModalData.deal?.dealDate ? new Date(dealPrintModalData.deal.dealDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '-'}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Borrower & Pledge Grid */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 border border-black p-4 rounded-lg bg-gray-50/70 mb-4 text-xs">
+                  <div className="space-y-1">
+                    <div className="font-bold text-[10px] uppercase tracking-wider text-gray-600 border-b border-gray-300 pb-1 mb-1">BORROWER DETAILS (ऋणी विवरण)</div>
+                    <p className="font-black text-sm text-black">{dealPrintModalData.deal?.customerId?.name || '—'}</p>
+                    {dealPrintModalData.deal?.customerId?.fatherHusbandName && (
+                      <p className="text-gray-800">S/o, W/o: <strong>{dealPrintModalData.deal.customerId.fatherHusbandName}</strong></p>
+                    )}
+                    <p className="text-gray-700 font-mono text-[11px]">
+                      Customer ID: <strong>#{dealPrintModalData.deal?.customerId?.customerCode || (dealPrintModalData.deal?.customerId?._id ? dealPrintModalData.deal.customerId._id.slice(-6) : '')}</strong>
+                    </p>
+                    <p className="text-gray-700">{dealPrintModalData.deal?.customerId?.address || ''}{dealPrintModalData.deal?.customerId?.city ? `, ${dealPrintModalData.deal.customerId.city}` : ''}</p>
+                    <p className="text-gray-900 font-mono font-bold">Mobile: {dealPrintModalData.deal?.customerId?.mobile || '-'}</p>
+                  </div>
+
+                  <div className="space-y-1 sm:border-l sm:border-gray-300 sm:pl-4">
+                    <div className="font-bold text-[10px] uppercase tracking-wider text-gray-600 border-b border-gray-300 pb-1 mb-1">PLEDGE &amp; FINANCIALS (ऋण विवरण)</div>
+                    <p className="text-amber-900 font-black text-base">Loan Amount: ₹{formatIndianCurrency(dealPrintModalData.deal?.dealAmount)}</p>
+                    <p className="text-gray-800">Monthly Interest Rate: <strong>{dealPrintModalData.deal?.interestRatePerMonth}% / month</strong></p>
+                    <p className="text-gray-800">Monthly Interest: <strong>₹{formatIndianCurrency(dealPrintModalData.deal?.interestAmountPerMonth)} / mo</strong></p>
+                    <p className="text-gray-800">Return Period: <strong>{dealPrintModalData.deal?.returnPeriodMonths || 12} Months</strong></p>
+                    {dealPrintModalData.deal?.refNo && (
+                      <p className="text-gray-800 font-mono">Reference: <strong>{dealPrintModalData.deal.refNo}</strong></p>
+                    )}
+                    {dealPrintModalData.deal?.remarks && (
+                      <p className="text-gray-700 italic">Remarks: {dealPrintModalData.deal.remarks}</p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Collateral Table */}
+                <div className="mb-4">
+                  <div className="font-bold text-[10px] uppercase tracking-wider text-gray-700 mb-1.5">PLEDGED ITEMS (गिरवी रखे आभूषण)</div>
+                  <table className="w-full text-left border-collapse border border-black text-[10px] font-mono">
+                    <thead>
+                      <tr className="bg-gray-100 border-b border-black text-black font-bold">
+                        <th className="p-1.5 border-r border-black text-center w-[5%] font-sans">#</th>
+                        <th className="p-1.5 border-r border-black w-[12%] font-sans">Metal</th>
+                        <th className="p-1.5 border-r border-black w-[28%] font-sans">Item Name</th>
+                        <th className="p-1.5 border-r border-black text-right w-[8%] font-sans">Pcs</th>
+                        <th className="p-1.5 border-r border-black text-right w-[12%] font-sans">Gross Wt</th>
+                        <th className="p-1.5 border-r border-black text-right w-[12%] font-sans">Less Wt</th>
+                        <th className="p-1.5 border-r border-black text-right w-[12%] font-sans">Net Wt</th>
+                        <th className="p-1.5 text-right w-[15%] font-sans">Est. Value</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(dealPrintModalData.deal?.items || []).map((it, idx) => (
+                        <tr key={idx} className="border-b border-gray-300">
+                          <td className="p-1.5 border-r border-black text-center">{idx + 1}</td>
+                          <td className="p-1.5 border-r border-black">{it.metalType || ''}</td>
+                          <td className="p-1.5 border-r border-black font-sans font-semibold">{it.itemName || ''}</td>
+                          <td className="p-1.5 border-r border-black text-right">{it.pcs || 1}</td>
+                          <td className="p-1.5 border-r border-black text-right">{(it.grossWeight || 0).toFixed(3)}g</td>
+                          <td className="p-1.5 border-r border-black text-right">{(it.lessWeight || 0).toFixed(3)}g</td>
+                          <td className="p-1.5 border-r border-black text-right font-bold">{(it.netWeight || 0).toFixed(3)}g</td>
+                          <td className="p-1.5 text-right font-bold">₹{formatIndianCurrency(it.estimatedValue || 0)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot>
+                      <tr className="bg-gray-100 font-bold border-t border-black text-black">
+                        <td colSpan="3" className="p-1.5 border-r border-black text-right font-sans uppercase">Total:</td>
+                        <td className="p-1.5 border-r border-black text-right">
+                          {(dealPrintModalData.deal?.items || []).reduce((s, i) => s + Number(i.pcs || 0), 0)}
+                        </td>
+                        <td className="p-1.5 border-r border-black text-right">
+                          {(dealPrintModalData.deal?.items || []).reduce((s, i) => s + Number(i.grossWeight || 0), 0).toFixed(3)}g
+                        </td>
+                        <td className="p-1.5 border-r border-black text-right"></td>
+                        <td className="p-1.5 border-r border-black text-right">
+                          {(dealPrintModalData.deal?.items || []).reduce((s, i) => s + Number(i.netWeight || 0), 0).toFixed(3)}g
+                        </td>
+                        <td className="p-1.5 text-right font-bold text-amber-900">
+                          ₹{formatIndianCurrency((dealPrintModalData.deal?.items || []).reduce((s, i) => s + Number(i.estimatedValue || 0), 0))}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+
+                {/* Terms and Conditions */}
+                {dealPrintModalData.terms && (
+                  <div className="border border-gray-300 p-2.5 rounded bg-gray-50 text-[9px] text-gray-700 leading-relaxed mb-6">
+                    <strong className="block text-gray-900 uppercase font-bold mb-1">Terms &amp; Conditions (नियम व शर्तें):</strong>
+                    {dealPrintModalData.terms}
+                  </div>
+                )}
+
+                {/* Signatures */}
+                <div className="flex justify-between items-center pt-8 mt-6">
+                  <div className="w-[40%] text-center border-t border-black pt-2 font-semibold text-xs">
+                    Borrower Signature (ऋणी हस्ताक्षर)
+                  </div>
+                  <div className="w-[40%] text-center border-t border-black pt-2 font-semibold text-xs">
+                    For {dealPrintModalData.company?.name || companyDetails?.name || 'Authorized Signatory'}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="flex justify-between items-center px-4 sm:px-6 py-3 bg-slate-900 border-t border-slate-800">
+              <span className="text-xs text-slate-400">
+                Print ready on standard paper &amp; WiFi/Network printers.
+              </span>
+              <div className="flex space-x-3">
+                <button
+                  type="button"
+                  onClick={() => handlePrintDealVoucher(dealPrintModalData)}
+                  className="px-4 py-2 bg-amber-600 hover:bg-amber-500 text-slate-950 font-black rounded-xl text-xs flex items-center space-x-2 shadow-lg cursor-pointer"
+                >
+                  <Printer className="h-4 w-4" />
+                  <span>Print Receipt</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCloseDealPrintModal}
+                  className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold rounded-xl text-xs flex items-center space-x-1 cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                  <span>Close &amp; Next Deal</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {toast && (
         <Toast

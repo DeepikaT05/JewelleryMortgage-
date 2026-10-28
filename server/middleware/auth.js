@@ -15,6 +15,15 @@ const authMiddleware = async (req, res, next) => {
     const secret = process.env.JWT_SECRET || 'girvi_secret_key_2026_998811';
     const decoded = jwt.verify(token, secret);
     
+    const { getCache, setCache } = require('../utils/redisClient');
+    const cacheKey = `user:session:${decoded.id}`;
+    let cachedUser = await getCache(cacheKey);
+
+    if (cachedUser) {
+      req.user = cachedUser;
+      return next();
+    }
+
     const User = require('../models/User');
     const user = await User.findById(decoded.id);
     if (!user) {
@@ -39,6 +48,10 @@ const authMiddleware = async (req, res, next) => {
       role: user.role,
       companyId: user.companyId
     };
+
+    // Cache in Redis for 24 hours
+    await setCache(cacheKey, req.user, 86400);
+
     next();
   } catch (error) {
     res.status(401).json({ message: 'Token verification failed, authorization denied' });

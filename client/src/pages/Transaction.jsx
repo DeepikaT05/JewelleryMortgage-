@@ -1,26 +1,36 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import axios from 'axios';
+import { ArrowLeft, Search, Edit3, Plus, X, Printer, Check, ListFilter, Trash2 } from 'lucide-react';
 import Toast from '../components/Toast';
 import { formatIndianCurrency } from '../utils/format';
 
 const Transaction = () => {
   const location = useLocation();
+  const navigate = useNavigate();
   const [toast, setToast] = useState(null);
   const [currentUser, setCurrentUser] = useState(null);
   const calcReqId = React.useRef(0); // tracks latest calculate request to avoid race condition
 
-  // Separate customer lookup fields (Name / Mobile / ID). Selecting any one fills the rest.
+  // Separate customer lookup fields (Name / Father / Mobile / ID). Selecting any one fills the rest.
   const [custNameText, setCustNameText] = useState('');
+  const [custFatherText, setCustFatherText] = useState('');
   const [custMobileText, setCustMobileText] = useState('');
   const [custIdText, setCustIdText] = useState('');
-  const [custFocusField, setCustFocusField] = useState(null); // 'name' | 'mobile' | 'id' | null
+  const [custFocusField, setCustFocusField] = useState(null); // 'name' | 'father' | 'mobile' | 'id' | null
   const [custDropdownIdx, setCustDropdownIdx] = useState(-1);
 
   // Masters cache
   const [customers, setCustomers] = useState([]);
   const [deals, setDeals] = useState([]);
   const [banks, setBanks] = useState([]);
+  const [allTransactions, setAllTransactions] = useState([]);
+
+  // Lookup / Edit Modal state
+  const [showLookupModal, setShowLookupModal] = useState(false);
+  const [lookupSearch, setLookupSearch] = useState('');
+  const [lookupSelectedIdx, setLookupSelectedIdx] = useState(0);
+  const lookupSearchInputRef = useRef(null);
 
   // Footer Company / Clock details
   const [companyDetails, setCompanyDetails] = useState(null);
@@ -43,8 +53,10 @@ const Transaction = () => {
     dealAmount: 0,
     interestPerMonth: 0,
     ratePercentPerMonth: 0,
+    noOfYears: 0,
     noOfMonths: 0,
     noOfDays: 0,
+    totalTimeline: '0Y - 0M - 0D',
     isSettlement: false,
     closingDate: '',
     payMode: 'cash',
@@ -91,39 +103,88 @@ const Transaction = () => {
       const selected = customers.find(c => c._id === form.customerId);
       if (selected) {
         setCustNameText(selected.name || '');
+        setCustFatherText(selected.fatherHusbandName || '');
         setCustMobileText(selected.mobile || '');
         setCustIdText(selected.idProofNumber || (selected.customerCode ? String(selected.customerCode) : ''));
       }
     } else {
       setCustNameText('');
+      setCustFatherText('');
       setCustMobileText('');
       setCustIdText('');
     }
   }, [form.customerId, customers]);
 
-  // Apply a full customer selection to all three lookup fields
+  // Apply a full customer selection to all lookup fields
   const applyCustomerSelection = (c) => {
     handleCustomerChange(c._id);
     setCustNameText(c.name || '');
+    setCustFatherText(c.fatherHusbandName || '');
     setCustMobileText(c.mobile || '');
     setCustIdText(c.idProofNumber || (c.customerCode ? String(c.customerCode) : ''));
     setCustFocusField(null);
     setCustDropdownIdx(-1);
   };
 
+  const [transactedDealIds, setTransactedDealIds] = useState(new Set());
+
   // --- GENERAL LOADER SYSTEM ---
   const loadMasters = async () => {
     try {
-      const [custRes, dealRes, bankRes] = await Promise.all([
-        axios.get('/api/customers?limit=1000'),
-        axios.get('/api/deals?limit=1000'),
-        axios.get('/api/banks')
+      const [custRes, dealRes, bankRes, txRes] = await Promise.all([
+        axios.get('/api/customers?limit=2000'),
+        axios.get('/api/deals?limit=2000'),
+        axios.get('/api/banks'),
+        axios.get('/api/transactions?limit=2000').catch(() => ({ data: [] }))
       ]);
-      setCustomers(custRes.data.customers);
-      setDeals(dealRes.data.deals);
-      setBanks(bankRes.data);
+      setCustomers(custRes.data.customers || []);
+      setDeals(dealRes.data.deals || []);
+      setBanks(bankRes.data || []);
+      const txList = txRes.data?.transactions || (Array.isArray(txRes.data) ? txRes.data : []);
+      setAllTransactions(txList);
+      const doneIds = new Set(txList.map(t => String(t.dealId?._id || t.dealId)));
+      setTransactedDealIds(doneIds);
     } catch (err) {
       triggerToast('Error loading masters data', 'error');
+    }
+  };
+
+  const loadTransactionIntoForm = (t) => {
+    if (!t) return;
+    const dId = t.dealId?._id || t.dealId;
+    const cId = t.customerId?._id || t.customerId;
+    const bId = t.bankId?._id || t.bankId || '';
+    const tDate = t.tranDate ? t.tranDate.split('T')[0] : new Date().toISOString().split('T')[0];
+
+    const activeDeal = deals.find(d => String(d._id) === String(dId)) || (typeof t.dealId === 'object' ? t.dealId : null);
+    const itemRemarks = (activeDeal?.items || []).map(it => it.remarks?.trim()).filter(Boolean).join('; ');
+    const dealRemarkText = (activeDeal?.remarks?.trim() || itemRemarks || '');
+
+    setForm({
+      ...t,
+      _id: t._id,
+      transactionNo: t.transactionNo,
+      dealId: dId,
+      customerId: cId,
+      bankId: bId,
+      tranDate: tDate,
+      payMode: t.payMode || 'cash',
+      discount: t.discount || 0,
+      totalPaid: t.totalPaid || 0,
+      principle: t.principle || { toBePaid: 0, amountPaid: 0, balance: 0 },
+      compound: t.compound || { lastBalance: 0, currentBalance: 0, toBePaid: 0, amountPaid: 0, balance: 0 },
+      remarks: t.remarks || dealRemarkText || '',
+      chequeNo: t.chequeNo || '0'
+    });
+
+    setLastSavedTransactionId(t._id);
+    setIsEditMode(true);
+
+    const custObj = customers.find(c => c._id === cId) || (typeof t.customerId === 'object' ? t.customerId : null);
+    if (custObj) {
+      setCustNameText(custObj.name || '');
+      setCustMobileText(custObj.mobile || '');
+      setCustIdText(custObj.idProofNumber || (custObj.customerCode ? String(custObj.customerCode) : ''));
     }
   };
 
@@ -135,14 +196,7 @@ const Transaction = () => {
         try {
           const res = await axios.get(`/api/transactions/${targetTx}`);
           if (res.data) {
-            const t = res.data;
-            setForm({
-              ...t,
-              dealId: t.dealId?._id || t.dealId,
-              customerId: t.customerId?._id || t.customerId,
-              bankId: t.bankId?._id || t.bankId || ''
-            });
-            setIsEditMode(true);
+            loadTransactionIntoForm(res.data);
             return;
           }
         } catch (e) {
@@ -156,26 +210,53 @@ const Transaction = () => {
     initializeTransaction();
   }, [location.key, location.state]);
 
-  // Return to Statement modal on Escape if opened from Ctrl+L Statement
+  const handleGoBackToLedger = () => {
+    if (location.state?.statementContext) {
+      sessionStorage.setItem('reopen_ledger_ctx', JSON.stringify(location.state.statementContext));
+      window.dispatchEvent(new CustomEvent('reopen-ctrl-l-statement', {
+        detail: location.state.statementContext
+      }));
+    }
+    window.history.replaceState({}, '');
+    navigate(location.state?.statementContext?.fromPage || -1);
+  };
+
+  // Return to Statement modal on Escape or handle lookup shortcuts
   useEffect(() => {
-    const handleEscapeBack = (e) => {
+    const handleGlobalKeyDown = (e) => {
+      if (showLookupModal) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setShowLookupModal(false);
+          return;
+        }
+      }
+
+      if (e.key === 'F3' || ((e.ctrlKey || e.metaKey) && (e.key === 'f' || e.key === 'F'))) {
+        const tag = document.activeElement?.tagName?.toLowerCase();
+        if (tag !== 'input' || document.activeElement?.id === 'tx-quick-search') {
+          e.preventDefault();
+          setShowLookupModal(true);
+          setLookupSearch('');
+          return;
+        }
+      }
+
       if (e.key === 'Escape') {
+        // If ledger modal overlay or Ctrl+L lookup overlay is present, let Layout.jsx handle ESC
+        if (document.getElementById('ledger-modal-overlay') || document.getElementById('ctrl-l-lookup-overlay')) {
+          return;
+        }
         if (custFocusField) {
           setCustFocusField(null);
           setCustDropdownIdx(-1);
           return;
         }
-        if (location.state?.fromCtrlLStatement || location.state?.statementContext) {
-          e.preventDefault();
-          window.dispatchEvent(new CustomEvent('reopen-ctrl-l-statement', {
-            detail: location.state.statementContext
-          }));
-        }
       }
     };
-    window.addEventListener('keydown', handleEscapeBack, true);
-    return () => window.removeEventListener('keydown', handleEscapeBack, true);
-  }, [location.state, custFocusField]);
+    window.addEventListener('keydown', handleGlobalKeyDown, true);
+    return () => window.removeEventListener('keydown', handleGlobalKeyDown, true);
+  }, [location.state, custFocusField, showLookupModal]);
 
   const triggerAutoCalc = async (dealId, dateStr) => {
     if (!dealId || !dateStr) return;
@@ -198,13 +279,21 @@ const Transaction = () => {
         const cPaid = interestToBePaid;
         const pPaid = principalToBePaid;
 
+        const totalM = calc.noOfMonths || 0;
+        const totalD = calc.noOfDays || 0;
+        const yearsCount = Math.floor(totalM / 12);
+        const remMonths = totalM % 12;
+        const timelineStr = `${yearsCount}Y - ${remMonths}M - ${totalD}D`;
+
         const next = {
           ...prev,
           dealAmount: calc.dealAmount,
           ratePercentPerMonth: calc.interestRatePerMonth,
           interestPerMonth: calc.interestAmountPerMonth,
+          noOfYears: yearsCount,
           noOfMonths: calc.noOfMonths,
           noOfDays: calc.noOfDays,
+          totalTimeline: timelineStr,
           yearlyBreakdown: calc.yearlyBreakdown || [],
           closingDate: prev.isSettlement ? dateStr : '',
           principle: {
@@ -240,10 +329,13 @@ const Transaction = () => {
 
   const handleDealChange = (dealId) => {
     const activeDeal = deals.find(d => d._id === dealId);
+    const itemRemarks = (activeDeal?.items || []).map(it => it.remarks?.trim()).filter(Boolean).join('; ');
+    const dealRemarkText = (activeDeal?.remarks?.trim() || itemRemarks || '');
     setForm(prev => ({
       ...prev,
       dealId,
-      customerId: activeDeal ? (activeDeal.customerId?._id || activeDeal.customerId) : prev.customerId
+      customerId: activeDeal ? (activeDeal.customerId?._id || activeDeal.customerId) : prev.customerId,
+      remarks: dealRemarkText || prev.remarks || ''
     }));
     triggerAutoCalc(dealId, form.tranDate);
   };
@@ -278,12 +370,41 @@ const Transaction = () => {
       return;
     }
     try {
-      const res = await axios.post('/api/transactions', form);
-      setLastSavedTransactionId(res.data._id);
-      triggerToast('Payment saved successfully!');
-      handleAddNewTran();
+      if (form._id) {
+        // UPDATE existing transaction
+        const res = await axios.put(`/api/transactions/${form._id}`, form);
+        loadTransactionIntoForm(res.data);
+        triggerToast(`Receipt #${res.data.transactionNo} updated successfully!`);
+        await loadMasters();
+      } else {
+        // CREATE new transaction
+        const res = await axios.post('/api/transactions', form);
+        setLastSavedTransactionId(res.data._id);
+        triggerToast('Payment saved successfully!');
+        handleAddNewTran();
+        await loadMasters();
+      }
     } catch (err) {
       triggerToast(err.response?.data?.message || 'Error saving transaction', 'error');
+    }
+  };
+
+  const handleDeleteTran = async (targetTx) => {
+    const txToDelete = targetTx || form;
+    if (!txToDelete?._id) return;
+    const rcptNo = txToDelete.transactionNo || 'this';
+    if (!window.confirm(`Are you sure you want to delete Receipt #${rcptNo}? This will rollback deal balances and ledger records.`)) {
+      return;
+    }
+    try {
+      await axios.delete(`/api/transactions/${txToDelete._id}`);
+      triggerToast(`Receipt #${rcptNo} deleted successfully`);
+      if (form._id === txToDelete._id) {
+        handleAddNewTran();
+      }
+      await loadMasters();
+    } catch (err) {
+      triggerToast(err.response?.data?.message || 'Error deleting transaction', 'error');
     }
   };
 
@@ -317,11 +438,72 @@ const Transaction = () => {
   const totalAmount = Number(form.dealAmount || 0) + totalInterestAmount;
   const finalTotal = totalAmount - Number(form.discount || 0);
 
+  // Preset payment action: Interest Only (Bayaj bus jama kare)
+  const handlePayInterestOnly = () => {
+    const interestToBePaid = Number(form.compound?.toBePaid || 0);
+    const principalToBePaid = Number(form.principle?.toBePaid || form.dealAmount || 0);
+    setForm(prev => ({
+      ...prev,
+      totalPaid: interestToBePaid,
+      discount: 0,
+      isSettlement: false,
+      status: 'partial',
+      remarks: prev.remarks || 'Monthly interest payment (Byaj)',
+      compound: {
+        ...prev.compound,
+        amountPaid: interestToBePaid,
+        balance: 0
+      },
+      principle: {
+        ...prev.principle,
+        amountPaid: 0,
+        balance: principalToBePaid
+      }
+    }));
+    triggerToast(`Selected Interest-Only Payment: ₹${formatIndianCurrency(interestToBePaid)}`);
+  };
+
+  // Preset payment action: Full Settlement (Pura hisab chukta)
+  const handlePayFullSettlement = () => {
+    const interestToBePaid = Number(form.compound?.toBePaid || 0);
+    const principalToBePaid = Number(form.principle?.toBePaid || form.dealAmount || 0);
+    const disc = Number(form.discount || 0);
+    const settleAmt = Math.max(0, interestToBePaid + principalToBePaid - disc);
+    setForm(prev => ({
+      ...prev,
+      totalPaid: settleAmt,
+      isSettlement: true,
+      status: 'settled',
+      remarks: prev.remarks || 'Full loan settlement (Chhota chhut)',
+      compound: {
+        ...prev.compound,
+        amountPaid: interestToBePaid,
+        balance: 0
+      },
+      principle: {
+        ...prev.principle,
+        amountPaid: principalToBePaid,
+        balance: 0
+      }
+    }));
+    triggerToast(`Selected Full Settlement: ₹${formatIndianCurrency(settleAmt)}`);
+  };
+
   // Customer dropdown keyboard nav helpers
   const getFilteredCustomers = (field) => {
     if (field === 'name') {
       const q = custNameText.toLowerCase();
-      return customers.filter(c => c.name && c.name.toLowerCase().includes(q));
+      return customers.filter(c => 
+        (c.name && c.name.toLowerCase().includes(q)) ||
+        (c.fatherHusbandName && c.fatherHusbandName.toLowerCase().includes(q))
+      );
+    }
+    if (field === 'father') {
+      const q = custFatherText.toLowerCase();
+      return customers.filter(c => 
+        (c.fatherHusbandName && c.fatherHusbandName.toLowerCase().includes(q)) ||
+        (c.name && c.name.toLowerCase().includes(q))
+      );
     }
     if (field === 'mobile') {
       const q = custMobileText.toLowerCase();
@@ -376,6 +558,11 @@ const Transaction = () => {
         <div className="my-6 space-y-2 text-sm leading-relaxed font-sans">
           <p>Received with thanks from <span className="font-bold uppercase">{pt.customerId?.name}</span></p>
           <p>Against Gold Loan Deal Reference <span className="font-bold">#{pt.dealId?.dealNo}</span></p>
+          {(pt.remarks || pt.dealId?.remarks) && (
+            <p className="text-xs italic bg-slate-100 p-2 border border-slate-300 rounded font-sans">
+              <strong>Remarks:</strong> {pt.remarks || pt.dealId?.remarks}
+            </p>
+          )}
           <div className="grid grid-cols-2 gap-4 pt-2 font-mono text-xs border border-black p-3">
             <p>Principal Repaid: ₹{formatIndianCurrency(pt.principle?.amountPaid || 0)}</p>
             <p>Interest Repaid: ₹{formatIndianCurrency(pt.compound?.amountPaid || 0)}</p>
@@ -387,24 +574,150 @@ const Transaction = () => {
     );
   }
 
-  const filteredDeals = deals.filter(d => 
-    !form.customerId || 
-    d.customerId?._id === form.customerId || 
-    d.customerId === form.customerId
-  );
+  const modalFilteredTx = allTransactions.filter(t => {
+    if (!lookupSearch) return true;
+    const q = lookupSearch.toLowerCase().trim();
+    const tNo = String(t.transactionNo || '').toLowerCase();
+    const dNo = String(t.dealId?.dealNo || '').toLowerCase();
+    const cName = String(t.customerId?.name || '').toLowerCase();
+    const cFather = String(t.customerId?.fatherHusbandName || '').toLowerCase();
+    const cMobile = String(t.customerId?.mobile || '').toLowerCase();
+    const tDate = String(t.tranDate || '').toLowerCase();
+    return tNo.includes(q) || dNo.includes(q) || cName.includes(q) || cFather.includes(q) || cMobile.includes(q) || tDate.includes(q);
+  });
+
+  const handleLookupKeyDown = (e) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setLookupSelectedIdx(prev => Math.min(prev + 1, modalFilteredTx.length - 1));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setLookupSelectedIdx(prev => Math.max(prev - 1, 0));
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (modalFilteredTx.length > 0 && modalFilteredTx[lookupSelectedIdx]) {
+        const sel = modalFilteredTx[lookupSelectedIdx];
+        loadTransactionIntoForm(sel);
+        setShowLookupModal(false);
+        triggerToast(`Loaded Receipt #${sel.transactionNo} for editing`);
+      }
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      setShowLookupModal(false);
+    }
+  };
+
+  // Only show deals that are NOT settled (active deals with prior interest payments remain visible!)
+  const filteredDeals = deals.filter(d => {
+    // Exclude fully settled deals UNLESS this deal is the one currently loaded in form
+    if (d.status === 'settled' && d._id !== form.dealId) return false;
+    // If no customer selected, show all active deals; else filter by customer
+    if (!form.customerId) return true;
+    return (d.customerId?._id || d.customerId) === form.customerId;
+  });
+
+  const currentDeal = deals.find(d => d._id === form.dealId);
+  const dealsToRender = (currentDeal && !filteredDeals.some(d => d._id === form.dealId))
+    ? [currentDeal, ...filteredDeals]
+    : filteredDeals;
 
   return (
     <div className="font-sans flex flex-col h-full space-y-2">
+      {/* Return to Ledger Statement Banner */}
+      {location.state?.fromCtrlLStatement && (
+        <div className="bg-amber-950/40 border border-amber-600/40 rounded-xl px-4 py-2 flex items-center justify-between text-xs text-amber-300 shadow-md animate-fade-in no-print">
+          <div className="flex items-center space-x-2">
+            <span className="font-bold">Opened from General Ledger Statement</span>
+            <span className="text-slate-400">| Press ESC to go back</span>
+          </div>
+          <button
+            id="return-to-ledger-button"
+            type="button"
+            onClick={handleGoBackToLedger}
+            className="px-3 py-1 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black rounded-lg transition-all shadow-md flex items-center space-x-1 cursor-pointer"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>← Return to Ledger (ESC)</span>
+          </button>
+        </div>
+      )}
+
       {/* Header */}
-      <div className="flex justify-between items-center no-print pb-1 border-b border-slate-850/60">
-        <div>
-          <h1 className="text-lg font-bold tracking-tight text-white">Transaction</h1>
-          <p className="text-slate-400 text-[11px]">Settle outstanding loans and manage interest payment receipts.</p>
+      <div className="flex flex-wrap justify-between items-center no-print pb-1 border-b border-slate-850/60 gap-2">
+        <div className="flex items-center space-x-3">
+          <div>
+            <h1 className="text-lg font-bold tracking-tight text-white flex items-center gap-2">
+              <span>Transaction</span>
+              {form._id && (
+                <span className="text-xs bg-amber-100 text-black border border-amber-400 px-2.5 py-0.5 rounded-full font-mono font-bold flex items-center gap-1 shadow-sm">
+                  <Edit3 className="h-3 w-3 text-black stroke-[2.5]" />
+                  <span className="text-black font-bold">Editing Receipt #{form.transactionNo}</span>
+                </span>
+              )}
+            </h1>
+            <p className="text-slate-400 text-[11px]">Settle outstanding loans and manage interest payment receipts.</p>
+          </div>
+        </div>
+
+        <div className="flex items-center space-x-2">
+          <button
+            type="button"
+            onClick={() => { setShowLookupModal(true); setLookupSearch(''); }}
+            className="px-3 py-1.5 bg-amber-400 hover:bg-amber-300 border border-amber-500 text-black font-bold rounded-lg text-xs transition-all flex items-center space-x-1.5 shadow-sm cursor-pointer"
+            title="Search and edit past transactions (F3 / Ctrl + F)"
+          >
+            <Search className="h-3.5 w-3.5 text-black stroke-[2.5]" />
+            <span className="text-black font-bold">Find / Edit Receipt</span>
+            <span className="text-[10px] bg-black/15 text-black px-1.5 py-0.2 rounded font-mono font-bold">F3</span>
+          </button>
+
+          {form._id && (
+            <button
+              type="button"
+              onClick={handleAddNewTran}
+              className="px-3 py-1.5 bg-white hover:bg-slate-100 border border-slate-400 text-black font-bold rounded-lg text-xs transition-all flex items-center space-x-1 cursor-pointer shadow-sm"
+              title="Clear and create a new transaction"
+            >
+              <Plus className="h-3.5 w-3.5 text-black stroke-[2.5]" />
+              <span className="text-black font-bold">New Transaction</span>
+            </button>
+          )}
         </div>
       </div>
 
       {/* Main compact form — designed to fit in one screen */}
       <div className="glass-panel rounded-xl border border-slate-800/80 p-3 no-print flex-1 overflow-auto">
+        {/* Edit Mode Banner */}
+        {form._id && (
+          <div className="bg-amber-100/90 border border-amber-400 rounded-lg px-3 py-1.5 flex flex-wrap items-center justify-between text-xs text-black shadow-sm mb-2">
+            <div className="flex items-center space-x-2.5">
+              <span className="font-extrabold bg-amber-500 text-white px-2.5 py-0.5 rounded text-[11px] tracking-wider uppercase flex items-center gap-1 shadow-sm">
+                <Edit3 className="h-3 w-3 text-black stroke-[2.5]" />
+                EDITING RECEIPT #{form.transactionNo}
+              </span>
+              <span className="text-slate-400 font-bold">|</span>
+              <span className="text-black font-bold">
+                Customer: <strong className="text-black font-extrabold">{custNameText || '—'}</strong>
+                {custFatherText && <span className="ml-1 text-[11px] font-semibold text-slate-800">(S/o: {custFatherText})</span>}
+              </span>
+              <span className="text-slate-400 font-bold">|</span>
+              <span className="text-black font-bold">Deal: <strong className="text-black font-mono font-extrabold">#{activeDealInfo?.dealNo || '—'}</strong></span>
+            </div>
+            <div className="flex items-center space-x-2.5">
+              <span className="text-[11px] text-black font-bold italic">Saving will update this transaction in-place</span>
+              <button
+                type="button"
+                onClick={handleAddNewTran}
+                className="px-2.5 py-1 bg-white hover:bg-slate-100 text-black font-bold rounded text-xs flex items-center space-x-1 border border-slate-400 transition-all cursor-pointer shadow-sm"
+                title="Exit edit mode and start a new transaction"
+              >
+                <Plus className="h-3.5 w-3.5 text-black stroke-[2.5]" />
+                <span className="text-black font-bold">New Transaction</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-10 gap-y-1.5 text-xs">
 
           {/* === LEFT COLUMN: Customer & Deal Lookup === */}
@@ -434,14 +747,19 @@ const Transaction = () => {
                   const list = getFilteredCustomers('name');
                   if (!list.length) return null;
                   return (
-                    <div className="absolute left-0 mt-1 w-60 max-h-40 overflow-y-auto bg-slate-950 border border-slate-800 rounded-lg shadow-2xl z-50 divide-y divide-slate-850">
+                    <div className="absolute left-0 mt-1 w-64 max-h-48 overflow-y-auto bg-slate-950 border border-slate-800 rounded-lg shadow-2xl z-50 divide-y divide-slate-850">
                       {list.map((c, i) => (
                         <div
                           key={c._id}
                           onMouseDown={(e) => { e.preventDefault(); applyCustomerSelection(c); }}
                           className={`p-1.5 text-xs text-slate-300 cursor-pointer flex justify-between items-center ${i === custDropdownIdx ? 'bg-primary-700/40 text-white' : 'hover:bg-slate-900'}`}
                         >
-                          <span className="font-semibold text-slate-200">{c.name}</span>
+                          <div>
+                            <span className="font-semibold text-slate-200 block">{c.name}</span>
+                            {c.fatherHusbandName && (
+                              <span className="text-[9px] text-amber-400/90 font-medium">S/o: {c.fatherHusbandName}</span>
+                            )}
+                          </div>
                           <span className="text-[9px] text-slate-400 font-mono">{c.mobile || 'No mobile'}</span>
                         </div>
                       ))}
@@ -474,15 +792,17 @@ const Transaction = () => {
                   const list = getFilteredCustomers('mobile');
                   if (!list.length) return null;
                   return (
-                    <div className="absolute left-0 mt-1 w-60 max-h-40 overflow-y-auto bg-slate-950 border border-slate-800 rounded-lg shadow-2xl z-50 divide-y divide-slate-850">
+                    <div className="absolute left-0 mt-1 w-64 max-h-48 overflow-y-auto bg-slate-950 border border-slate-800 rounded-lg shadow-2xl z-50 divide-y divide-slate-850">
                       {list.map((c, i) => (
                         <div
                           key={c._id}
                           onMouseDown={(e) => { e.preventDefault(); applyCustomerSelection(c); }}
                           className={`p-1.5 text-xs cursor-pointer flex justify-between items-center ${i === custDropdownIdx ? 'bg-primary-700/40 text-white' : 'hover:bg-slate-900 text-slate-300'}`}
                         >
-                          <span className="font-mono text-slate-200">{c.mobile}</span>
-                          <span className="text-[9px] text-slate-400">{c.name}</span>
+                          <div>
+                            <span className="font-mono text-slate-200 block">{c.mobile}</span>
+                            <span className="text-[9px] text-slate-400">{c.name} {c.fatherHusbandName ? `(S/o: ${c.fatherHusbandName})` : ''}</span>
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -514,15 +834,59 @@ const Transaction = () => {
                   const list = getFilteredCustomers('id');
                   if (!list.length) return null;
                   return (
-                    <div className="absolute left-0 mt-1 w-60 max-h-40 overflow-y-auto bg-slate-950 border border-slate-800 rounded-lg shadow-2xl z-50 divide-y divide-slate-850">
+                    <div className="absolute left-0 mt-1 w-64 max-h-48 overflow-y-auto bg-slate-950 border border-slate-800 rounded-lg shadow-2xl z-50 divide-y divide-slate-850">
                       {list.map((c, i) => (
                         <div
                           key={c._id}
                           onMouseDown={(e) => { e.preventDefault(); applyCustomerSelection(c); }}
                           className={`p-1.5 text-xs cursor-pointer flex justify-between items-center ${i === custDropdownIdx ? 'bg-primary-700/40 text-white' : 'hover:bg-slate-900 text-slate-300'}`}
                         >
-                          <span className="font-mono text-slate-200">{c.idProofNumber || `#${c.customerCode}`}</span>
-                          <span className="text-[9px] text-slate-400">{c.name}</span>
+                          <div>
+                            <span className="font-mono text-slate-200 block">{c.idProofNumber || `#${c.customerCode}`}</span>
+                            <span className="text-[9px] text-slate-400">{c.name} {c.fatherHusbandName ? `(S/o: ${c.fatherHusbandName})` : ''}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
+              </div>
+            </div>
+
+            {/* Father's Name */}
+            <div className="flex items-center space-x-2 relative">
+              <label className="w-28 shrink-0 text-slate-400 font-semibold text-[11px] text-left">Father's Name:</label>
+              <div className="relative flex-1 max-w-[210px]">
+                <input
+                  type="text"
+                  placeholder="Father's / Husband's Name..."
+                  value={custFatherText}
+                  onChange={(e) => {
+                    setCustFatherText(e.target.value);
+                    setCustFocusField('father');
+                    setCustDropdownIdx(-1);
+                  }}
+                  onFocus={() => setCustFocusField('father')}
+                  onBlur={() => setTimeout(() => { setCustFocusField(null); setCustDropdownIdx(-1); }, 250)}
+                  onKeyDown={(e) => handleCustKeyDown(e, 'father')}
+                  className="w-full py-0.5 px-2 h-7 bg-slate-900 border border-slate-800 rounded-md text-xs text-slate-100 placeholder-slate-600 focus:outline-none focus:border-primary-500"
+                />
+                {custFocusField === 'father' && (() => {
+                  const list = getFilteredCustomers('father');
+                  if (!list.length) return null;
+                  return (
+                    <div className="absolute left-0 mt-1 w-64 max-h-48 overflow-y-auto bg-slate-950 border border-slate-800 rounded-lg shadow-2xl z-50 divide-y divide-slate-850">
+                      {list.map((c, i) => (
+                        <div
+                          key={c._id}
+                          onMouseDown={(e) => { e.preventDefault(); applyCustomerSelection(c); }}
+                          className={`p-1.5 text-xs cursor-pointer flex justify-between items-center ${i === custDropdownIdx ? 'bg-primary-700/40 text-white' : 'hover:bg-slate-900 text-slate-300'}`}
+                        >
+                          <div>
+                            <span className="font-semibold text-slate-200 block">{c.fatherHusbandName || 'No father name'}</span>
+                            <span className="text-[9px] text-slate-400">Borrower: {c.name}</span>
+                          </div>
+                          <span className="text-[9px] text-slate-400 font-mono">{c.mobile || ''}</span>
                         </div>
                       ))}
                     </div>
@@ -540,12 +904,39 @@ const Transaction = () => {
                 className="flex-1 max-w-[210px] py-0.5 px-2 h-7 bg-slate-900 border border-slate-800 rounded-md text-xs text-slate-200 focus:outline-none"
               >
                 <option value="">Select active deal...</option>
-                {filteredDeals.map(d => (
+                {dealsToRender.map(d => (
                   <option key={d._id} value={d._id}>
-                    Deal #{d.dealNo} (₹{d.dealAmount})
+                    Deal #{d.dealNo} (₹{formatIndianCurrency(d.dealAmount)})
                   </option>
                 ))}
               </select>
+            </div>
+
+            {/* Remarks / Notes when deal is selected */}
+            {(() => {
+              const itemRemarks = (activeDealInfo?.items || []).map(it => it.remarks?.trim()).filter(Boolean).join('; ');
+              const dealRemarkText = activeDealInfo?.remarks?.trim() || itemRemarks || '';
+              return dealRemarkText ? (
+                <div className="bg-amber-950/40 border border-amber-500/50 rounded-lg p-2 text-xs text-amber-200 shadow-sm flex items-start gap-2">
+                  <span className="bg-amber-500/20 text-amber-300 font-bold px-1.5 py-0.5 rounded text-[10px] shrink-0 uppercase tracking-wide">
+                    📌 Deal Note
+                  </span>
+                  <span className="font-medium italic break-words flex-1 text-amber-200">
+                    {dealRemarkText}
+                  </span>
+                </div>
+              ) : null;
+            })()}
+
+            <div className="flex items-center space-x-2">
+              <label className="w-28 shrink-0 text-amber-400/90 font-semibold text-[11px] text-left">Deal Remarks:</label>
+              <input
+                type="text"
+                value={form.remarks || ''}
+                onChange={(e) => setForm(prev => ({ ...prev, remarks: e.target.value }))}
+                placeholder="Remarks / Note for this deal..."
+                className="flex-1 max-w-[210px] py-0.5 px-2 h-7 bg-slate-900 border border-amber-500/40 rounded-md text-xs text-amber-300 font-medium focus:outline-none focus:border-amber-400"
+              />
             </div>
 
             {/* Transaction Date */}
@@ -554,10 +945,9 @@ const Transaction = () => {
               <div className="flex flex-col flex-1 max-w-[210px]">
                 <input
                   type="date"
-                  disabled={currentUser?.role !== 'admin'}
                   value={form.tranDate}
                   onChange={(e) => handleTranDateChange(e.target.value)}
-                  className="w-full py-0.5 px-2 h-7 bg-slate-900 border border-slate-800 rounded-md text-xs text-slate-100 focus:outline-none"
+                  className="w-full py-0.5 px-2 h-7 bg-slate-900 border border-slate-750 rounded-md text-xs text-slate-100 focus:outline-none focus:border-amber-400"
                 />
                 {form.tranDate && (
                   <span className="text-[9px] text-amber-400 font-mono mt-0.5">
@@ -611,50 +1001,197 @@ const Transaction = () => {
             {/* Deal Amount */}
             <div className="flex items-center space-x-2">
               <label className="w-36 shrink-0 text-slate-400 font-semibold text-[11px] text-left">Deal Amount:</label>
-              <input type="text" disabled value={`₹${formatIndianCurrency(form.dealAmount || 0)}`}
-                className="w-36 py-0.5 px-2 h-7 bg-slate-955 border border-slate-850 rounded-md font-mono text-slate-400 text-xs text-right font-bold" />
+              <div className="relative flex-1 max-w-[144px]">
+                <span className="absolute left-2 top-1.5 text-xs text-slate-400 font-mono">₹</span>
+                <input
+                  type="number"
+                  value={form.dealAmount !== undefined && form.dealAmount !== null ? form.dealAmount : ''}
+                  onChange={(e) => {
+                    let val = Number(e.target.value || 0);
+                    const origDeal = deals.find(d => String(d._id) === String(form.dealId));
+                    const maxDealAmt = origDeal?.dealAmount;
+                    if (maxDealAmt !== undefined && maxDealAmt > 0 && val > maxDealAmt) {
+                      triggerToast(`Deal Amount cannot exceed original Deal Amount of ₹${formatIndianCurrency(maxDealAmt)}`, 'error');
+                      val = maxDealAmt;
+                    }
+                    setForm(prev => {
+                      const totalDue = val + Number(prev.compound?.toBePaid || 0);
+                      const disc = Number(prev.discount || 0);
+                      const finalDue = Math.max(0, totalDue - disc);
+                      return {
+                        ...prev,
+                        dealAmount: val,
+                        principle: {
+                          ...prev.principle,
+                          toBePaid: val
+                        },
+                        totalPaid: finalDue
+                      };
+                    });
+                  }}
+                  className="w-full py-0.5 pl-5 pr-2 h-7 bg-slate-900 border border-slate-750 rounded-md font-mono text-slate-100 text-xs text-right font-bold focus:outline-none focus:border-amber-400"
+                />
+              </div>
             </div>
 
             {/* Interest/Month */}
             <div className="flex items-center space-x-2">
               <label className="w-36 shrink-0 text-slate-400 font-semibold text-[11px] text-left">Interest/Month:</label>
-              <input type="text" disabled value={`₹${formatIndianCurrency(form.interestPerMonth || 0)}`}
-                className="w-36 py-0.5 px-2 h-7 bg-slate-955 border border-slate-850 rounded-md font-mono text-slate-400 text-xs text-right font-bold" />
+              <div className="relative flex-1 max-w-[144px]">
+                <span className="absolute left-2 top-1.5 text-xs text-slate-400 font-mono">₹</span>
+                <input
+                  type="number"
+                  value={form.interestPerMonth !== undefined && form.interestPerMonth !== null ? form.interestPerMonth : ''}
+                  onChange={(e) => {
+                    const val = Number(e.target.value || 0);
+                    setForm(prev => ({ ...prev, interestPerMonth: val }));
+                  }}
+                  className="w-full py-0.5 pl-5 pr-2 h-7 bg-slate-900 border border-slate-750 rounded-md font-mono text-slate-100 text-xs text-right font-bold focus:outline-none focus:border-amber-400"
+                />
+              </div>
             </div>
 
-            {/* Rate (Per Month text before text box) */}
+            {/* Rate (Per Month %) */}
             <div className="flex items-center space-x-2">
               <label className="w-36 shrink-0 text-slate-400 font-semibold text-[11px] text-left">Rate (Per Month %):</label>
-              <input type="text" disabled value={`${(form.ratePercentPerMonth || 0).toFixed(2)}%`}
-                className="w-36 py-0.5 px-2 h-7 bg-slate-955 border border-slate-850 rounded-md font-mono text-slate-400 text-xs text-right font-bold" />
+              <div className="relative flex-1 max-w-[144px]">
+                <input
+                  type="number"
+                  step="0.01"
+                  value={form.ratePercentPerMonth !== undefined && form.ratePercentPerMonth !== null ? form.ratePercentPerMonth : ''}
+                  onChange={(e) => {
+                    const val = Number(e.target.value || 0);
+                    setForm(prev => ({
+                      ...prev,
+                      ratePercentPerMonth: val,
+                      interestPerMonth: Number(((Number(prev.dealAmount || 0) * val) / 100).toFixed(2))
+                    }));
+                  }}
+                  className="w-full py-0.5 px-2 h-7 bg-slate-900 border border-slate-750 rounded-md font-mono text-slate-100 text-xs text-right font-bold focus:outline-none focus:border-amber-400"
+                />
+              </div>
             </div>
 
             {/* Total Interest (Accrued interest for all months) */}
             <div className="flex items-center space-x-2">
               <label className="w-36 shrink-0 text-amber-400 font-semibold text-[11px] text-left">Total Interest:</label>
-              <input type="text" disabled value={`₹${formatIndianCurrency(form.compound?.toBePaid || 0)}`}
-                className="w-36 py-0.5 px-2 h-7 bg-slate-955 border border-amber-500/30 rounded-md font-mono text-amber-400 text-xs text-right font-bold" />
+              <div className="relative flex-1 max-w-[144px]">
+                <span className="absolute left-2 top-1.5 text-xs text-amber-400 font-mono">₹</span>
+                <input
+                  type="number"
+                  value={form.compound?.toBePaid !== undefined && form.compound?.toBePaid !== null ? form.compound.toBePaid : ''}
+                  onChange={(e) => {
+                    const val = Number(e.target.value || 0);
+                    setForm(prev => {
+                      const totalDue = Number(prev.dealAmount || 0) + val;
+                      const disc = Number(prev.discount || 0);
+                      const finalDue = Math.max(0, totalDue - disc);
+                      return {
+                        ...prev,
+                        compound: {
+                          ...prev.compound,
+                          toBePaid: val
+                        },
+                        totalPaid: finalDue
+                      };
+                    });
+                  }}
+                  className="w-full py-0.5 pl-5 pr-2 h-7 bg-slate-900 border border-amber-500/40 rounded-md font-mono text-amber-400 text-xs text-right font-bold focus:outline-none focus:border-amber-400"
+                />
+              </div>
+            </div>
+
+            {/* No. of Years */}
+            <div className="flex items-center space-x-2">
+              <label className="w-36 shrink-0 text-slate-400 font-semibold text-[11px] text-left">No. of Years:</label>
+              <input
+                type="number"
+                value={form.noOfYears !== undefined && form.noOfYears !== null ? form.noOfYears : Math.floor((form.noOfMonths || 0) / 12)}
+                onChange={(e) => {
+                  const yrs = Number(e.target.value || 0);
+                  const remM = (form.noOfMonths || 0) % 12;
+                  const newTotalM = yrs * 12 + remM;
+                  setForm(prev => ({
+                    ...prev,
+                    noOfYears: yrs,
+                    noOfMonths: newTotalM
+                  }));
+                }}
+                className="w-36 py-0.5 px-2 h-7 bg-slate-900 border border-slate-750 rounded-md font-mono text-slate-100 text-xs text-right focus:outline-none focus:border-amber-400"
+              />
             </div>
 
             {/* No. of Months */}
             <div className="flex items-center space-x-2">
               <label className="w-36 shrink-0 text-slate-400 font-semibold text-[11px] text-left">No. of Months:</label>
-              <input type="text" disabled value={form.noOfMonths}
-                className="w-36 py-0.5 px-2 h-7 bg-slate-955 border border-slate-850 rounded-md font-mono text-slate-400 text-xs text-right" />
+              <input
+                type="number"
+                value={form.noOfMonths !== undefined && form.noOfMonths !== null ? form.noOfMonths : ''}
+                onChange={(e) => {
+                  const m = Number(e.target.value || 0);
+                  setForm(prev => ({
+                    ...prev,
+                    noOfMonths: m,
+                    noOfYears: Math.floor(m / 12)
+                  }));
+                }}
+                className="w-36 py-0.5 px-2 h-7 bg-slate-900 border border-slate-750 rounded-md font-mono text-slate-100 text-xs text-right focus:outline-none focus:border-amber-400"
+              />
             </div>
 
             {/* No. of Days */}
             <div className="flex items-center space-x-2">
               <label className="w-36 shrink-0 text-slate-400 font-semibold text-[11px] text-left">No. of Days:</label>
-              <input type="text" disabled value={form.noOfDays}
-                className="w-36 py-0.5 px-2 h-7 bg-slate-955 border border-slate-850 rounded-md font-mono text-slate-400 text-xs text-right" />
+              <input
+                type="number"
+                value={form.noOfDays !== undefined && form.noOfDays !== null ? form.noOfDays : ''}
+                onChange={(e) => setForm(prev => ({ ...prev, noOfDays: Number(e.target.value || 0) }))}
+                className="w-36 py-0.5 px-2 h-7 bg-slate-900 border border-slate-750 rounded-md font-mono text-slate-100 text-xs text-right focus:outline-none focus:border-amber-400"
+              />
             </div>
 
-            {/* Total Amount = Deal Amount + Interest accrued */}
+            {/* Total Timeline in Year Month Date format */}
+            <div className="flex items-center space-x-2">
+              <label className="w-36 shrink-0 text-amber-400 font-bold text-[11px] text-left">Total Timeline:</label>
+              <div className="w-36 py-0.5 px-2 h-7 bg-amber-500/10 border border-amber-500/40 rounded-md text-[11px] font-mono text-amber-300 font-bold text-center flex items-center justify-center shadow-inner">
+                {(() => {
+                  const totalM = Number(form.noOfMonths || 0);
+                  const days = Number(form.noOfDays || 0);
+                  const yrs = Math.floor(totalM / 12);
+                  const mos = totalM % 12;
+                  return `${yrs}Y - ${mos}M - ${days}D`;
+                })()}
+              </div>
+            </div>
+
+            {/* Total Amount = Deal Amount + Interest */}
             <div className="flex items-center space-x-2 border-t border-slate-800 pt-1">
               <label className="w-36 shrink-0 text-amber-400 font-bold text-[11px] text-left">Total Amount:</label>
-              <input type="text" disabled value={`₹${formatIndianCurrency(totalAmount)}`}
-                className="w-36 py-0.5 px-2 h-7 bg-slate-955 border border-amber-500/30 rounded-md font-mono text-amber-400 text-xs font-bold text-right" />
+              <div className="relative flex-1 max-w-[144px]">
+                <span className="absolute left-2 top-1.5 text-xs text-amber-400 font-mono">₹</span>
+                <input
+                  type="number"
+                  value={totalAmount}
+                  onChange={(e) => {
+                    const newTotal = Number(e.target.value || 0);
+                    setForm(prev => {
+                      const dAmt = Number(prev.dealAmount || 0);
+                      const newInterest = Math.max(0, newTotal - dAmt);
+                      const disc = Number(prev.discount || 0);
+                      const finalDue = Math.max(0, newTotal - disc);
+                      return {
+                        ...prev,
+                        compound: {
+                          ...prev.compound,
+                          toBePaid: newInterest
+                        },
+                        totalPaid: finalDue
+                      };
+                    });
+                  }}
+                  className="w-full py-0.5 pl-5 pr-2 h-7 bg-slate-900 border border-amber-500/40 rounded-md font-mono text-amber-400 text-xs font-bold text-right focus:outline-none focus:border-amber-400"
+                />
+              </div>
             </div>
 
             {/* Remarks */}
@@ -662,10 +1199,10 @@ const Transaction = () => {
               <label className="w-36 shrink-0 text-slate-400 font-semibold text-[11px] text-left">Remarks:</label>
               <input
                 type="text"
-                value={form.remarks}
+                value={form.remarks || ''}
                 onChange={(e) => setForm({ ...form, remarks: e.target.value })}
-                placeholder="Notes"
-                className="w-36 py-0.5 px-2 h-7 bg-slate-900 border border-slate-800 rounded-md text-xs text-slate-100 focus:outline-none"
+                placeholder="Transaction & Deal Notes"
+                className="flex-1 max-w-[210px] py-0.5 px-2 h-7 bg-slate-900 border border-slate-750 rounded-md text-xs text-slate-100 focus:outline-none focus:border-amber-400"
               />
             </div>
 
@@ -674,19 +1211,73 @@ const Transaction = () => {
               <label className="w-36 shrink-0 text-slate-400 font-semibold text-[11px] text-left">Discount:</label>
               <input
                 type="number"
-                value={form.discount || ''}
+                value={form.discount !== undefined && form.discount !== null ? form.discount : ''}
                 onChange={(e) => handleDiscountChange(e.target.value)}
                 placeholder="0"
-                className="w-36 py-0.5 px-2 h-7 bg-slate-900 border border-slate-800 rounded-md text-xs text-slate-100 font-mono text-right focus:outline-none"
+                className="w-36 py-0.5 px-2 h-7 bg-slate-900 border border-slate-750 rounded-md text-xs text-slate-100 font-mono text-right focus:outline-none focus:border-amber-400"
               />
             </div>
 
             {/* Final Total = Total Amount - Discount */}
             <div className="flex items-center space-x-2 border-t border-slate-800 pt-1">
               <label className="w-36 shrink-0 text-emerald-400 font-bold text-xs text-left">Final Total:</label>
-              <input type="text" disabled value={`₹${formatIndianCurrency(finalTotal)}`}
-                className="w-36 py-0.5 px-2 h-7.5 bg-slate-955 border border-emerald-500/40 rounded-md font-mono text-emerald-400 font-extrabold text-xs text-right" />
+              <div className="relative flex-1 max-w-[144px]">
+                <span className="absolute left-2 top-1.5 text-xs text-emerald-400 font-mono font-bold">₹</span>
+                <input
+                  type="number"
+                  value={finalTotal}
+                  onChange={(e) => {
+                    const fTotal = Number(e.target.value || 0);
+                    setForm(prev => {
+                      const tAmt = Number(prev.dealAmount || 0) + Number(prev.compound?.toBePaid || 0);
+                      const newDisc = Math.max(0, tAmt - fTotal);
+                      return {
+                        ...prev,
+                        discount: newDisc,
+                        totalPaid: fTotal
+                      };
+                    });
+                  }}
+                  className="w-full py-0.5 pl-5 pr-2 h-7.5 bg-slate-900 border border-emerald-500/40 rounded-md font-mono text-emerald-400 font-extrabold text-xs text-right focus:outline-none focus:border-emerald-400"
+                />
+              </div>
             </div>
+
+            {/* 1-Click Quick Payment Preset Buttons */}
+            {form.dealId && (
+              <div className="py-2 px-2.5 bg-slate-950/80 border border-slate-800 rounded-lg space-y-1.5 my-1">
+                <div className="flex justify-between items-center">
+                  <span className="text-[10px] font-bold text-amber-400 uppercase tracking-wider flex items-center gap-1">
+                    <span>⚡ Quick Pay Presets:</span>
+                  </span>
+                  <span className="text-[9px] text-slate-400 italic">Click to auto-fill amount</span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={handlePayInterestOnly}
+                    className="flex-1 min-w-[140px] px-2.5 py-1.5 bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/40 rounded-md text-[11px] font-bold transition-all text-left flex items-center justify-between cursor-pointer shadow-sm group"
+                    title="Deposit interest only. Loan and collateral remain active."
+                  >
+                    <span>⚡ Sirf Byaj (Interest):</span>
+                    <span className="font-mono font-extrabold text-amber-300 text-xs ml-1 bg-amber-950/70 px-1.5 py-0.5 rounded border border-amber-600/30">
+                      ₹{formatIndianCurrency(form.compound?.toBePaid || 0)}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handlePayFullSettlement}
+                    className="flex-1 min-w-[140px] px-2.5 py-1.5 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-500/40 rounded-md text-[11px] font-bold transition-all text-left flex items-center justify-between cursor-pointer shadow-sm group"
+                    title="Pay full principal and interest to close loan."
+                  >
+                    <span>⚡ Pura Hisab (Settle):</span>
+                    <span className="font-mono font-extrabold text-emerald-300 text-xs ml-1 bg-emerald-950/70 px-1.5 py-0.5 rounded border border-emerald-600/30">
+                      ₹{formatIndianCurrency(finalTotal)}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* Amount Paid */}
             <div className="flex items-center space-x-2">
@@ -699,11 +1290,12 @@ const Transaction = () => {
                   const enteredVal = Number(e.target.value || 0);
                   setForm(prev => {
                     const interestToBePaid = prev.compound?.toBePaid || 0;
-                    const principalToBePaid = prev.principle?.toBePaid || 0;
+                    const principalToBePaid = prev.principle?.toBePaid || prev.dealAmount || 0;
                     const cPaid = Math.min(enteredVal, interestToBePaid);
                     const pPaid = Math.max(0, enteredVal - cPaid);
                     const pBalance = Math.max(0, principalToBePaid - pPaid);
                     const cBalance = Math.max(0, interestToBePaid - cPaid);
+                    const isAllSettled = (pBalance === 0 && cBalance === 0);
                     return {
                       ...prev,
                       principle: {
@@ -717,48 +1309,117 @@ const Transaction = () => {
                         balance: cBalance
                       },
                       totalPaid: enteredVal,
-                      status: (pBalance === 0 && cBalance === 0) ? 'settled' : 'partial'
+                      isSettlement: isAllSettled,
+                      status: isAllSettled ? 'settled' : 'partial'
                     };
                   });
                 }}
-                className="w-36 py-0.5 px-2 h-7.5 bg-slate-900 border border-slate-700 rounded-md text-xs text-slate-100 font-mono font-bold focus:outline-none focus:border-primary-500 text-right"
+                className="w-36 py-0.5 px-2 h-7.5 bg-slate-900 border border-amber-500/80 rounded-md text-xs text-slate-100 font-mono font-bold focus:outline-none focus:ring-1 focus:ring-amber-400 text-right"
               />
             </div>
 
+            {/* Live Explanation Badge */}
+            {form.dealId && Number(form.totalPaid || 0) > 0 && (() => {
+              const interestPaid = Number(form.compound?.amountPaid || 0);
+              const principalPaid = Number(form.principle?.amountPaid || 0);
+              const remainingPrinc = Number(form.principle?.balance || 0);
+              const isInterestOnly = principalPaid === 0 && interestPaid > 0;
+              const isFullSettlement = remainingPrinc === 0;
+
+              if (isInterestOnly) {
+                return (
+                  <div className="p-2 bg-amber-950/40 border border-amber-600/40 rounded-lg text-[11px] text-amber-300 flex items-start space-x-2 animate-fade-in">
+                    <span className="h-2.5 w-2.5 rounded-full bg-amber-400 mt-0.5 shrink-0 animate-pulse"></span>
+                    <div>
+                      <strong className="text-amber-200">🟢 Sirf Byaj Jama Ho Raha Hai (Interest Only):</strong> Byaj ₹{formatIndianCurrency(interestPaid)} जमा होगा। मूल लोन ₹{formatIndianCurrency(remainingPrinc)} चालू रहेगा और गिरवी एक्टिव रहेगी।
+                    </div>
+                  </div>
+                );
+              }
+              if (isFullSettlement) {
+                return (
+                  <div className="p-2 bg-emerald-950/40 border border-emerald-600/40 rounded-lg text-[11px] text-emerald-300 flex items-start space-x-2 animate-fade-in">
+                    <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 mt-0.5 shrink-0"></span>
+                    <div>
+                      <strong className="text-emerald-200">🔵 पूरा हिसाब चुकता (Full Settlement):</strong> ब्याज ₹{formatIndianCurrency(interestPaid)} + मूल ₹{formatIndianCurrency(principalPaid)}। डील समाप्त व सेटल हो जाएगी।
+                    </div>
+                  </div>
+                );
+              }
+              return (
+                <div className="p-2 bg-blue-950/40 border border-blue-600/40 rounded-lg text-[11px] text-blue-300 flex items-start space-x-2 animate-fade-in">
+                  <span className="h-2.5 w-2.5 rounded-full bg-blue-400 mt-0.5 shrink-0"></span>
+                  <div>
+                    <strong className="text-blue-200">🟡 आंशिक भुगतान (Partial Payment):</strong> ब्याज ₹{formatIndianCurrency(interestPaid)} + मूल ₹{formatIndianCurrency(principalPaid)}। बाकी मूल लोन ₹{formatIndianCurrency(remainingPrinc)} चालू रहेगा।
+                  </div>
+                </div>
+              );
+            })()}
+
             {/* Bottom-right Action Buttons */}
-            <div className="col-span-3 flex justify-end items-center gap-2 pt-2 border-t border-slate-800 mt-1">
+            <div className="col-span-3 flex flex-wrap justify-end items-center gap-2 pt-2 border-t border-slate-800 mt-1">
               <button
                 id="toolbar-save-button"
                 type="button"
                 onClick={handleSaveTran}
-                className="px-4 py-1.5 bg-primary-600 hover:bg-primary-500 text-white rounded-lg text-xs font-bold shadow transition-all"
+                className={`px-4 py-1.5 rounded-lg text-xs font-bold shadow transition-all flex items-center space-x-1.5 cursor-pointer ${
+                  form._id
+                    ? 'bg-amber-600 hover:bg-amber-500 text-white font-extrabold shadow-amber-600/30 ring-1 ring-amber-400'
+                    : 'bg-primary-600 hover:bg-primary-500 text-white'
+                }`}
               >
-                Save Transaction
+                {form._id && <Edit3 className="h-3.5 w-3.5" />}
+                <span>{form._id ? 'Update Transaction' : 'Save Transaction'}</span>
               </button>
+              {form._id && (
+                <button
+                  id="toolbar-delete-button"
+                  type="button"
+                  onClick={() => handleDeleteTran()}
+                  className="px-3.5 py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-xs font-bold shadow shadow-rose-950/40 transition-all flex items-center space-x-1 cursor-pointer"
+                  title="Delete this transaction receipt"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Delete Transaction</span>
+                </button>
+              )}
               <button
                 id="toolbar-print-button"
                 type="button"
                 onClick={handlePrintReceipt}
                 disabled={!lastSavedTransactionId && !form._id}
-                className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold shadow disabled:opacity-40 disabled:cursor-not-allowed transition-all"
+                className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold shadow disabled:opacity-40 disabled:cursor-not-allowed transition-all flex items-center space-x-1 cursor-pointer"
               >
-                Print Receipt
+                <Printer className="h-3.5 w-3.5" />
+                <span>Print Receipt</span>
+              </button>
+              <button
+                id="toolbar-lookup-button"
+                type="button"
+                onClick={() => { setShowLookupModal(true); setLookupSearch(''); }}
+                className="px-3.5 py-1.5 bg-amber-400 hover:bg-amber-300 border border-amber-500 text-black font-bold rounded-lg text-xs transition-all flex items-center space-x-1 cursor-pointer shadow-sm"
+                title="Search and select past transaction to edit (F3 / Ctrl + F)"
+              >
+                <Search className="h-3.5 w-3.5 text-black stroke-[2.5]" />
+                <span className="text-black font-bold">Find / Edit Receipt</span>
               </button>
               <button
                 id="toolbar-cancel-button"
                 type="button"
-                onClick={handleCancel}
-                className="px-3.5 py-1.5 bg-slate-800 hover:bg-slate-750 text-slate-200 rounded-lg text-xs font-semibold transition-all"
+                onClick={handleAddNewTran}
+                className="px-3.5 py-1.5 bg-slate-800 hover:bg-slate-750 text-slate-200 rounded-lg text-xs font-semibold transition-all flex items-center space-x-1 cursor-pointer"
+                title="Clear form for a new transaction"
               >
-                New / View
+                <Plus className="h-3.5 w-3.5 text-slate-400" />
+                <span>New</span>
               </button>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Footer */}
-      <div className="mt-0.5 border-t border-slate-850 pt-1 flex flex-col md:flex-row justify-between items-start md:items-center gap-1 text-[10px] text-slate-500 no-print">
+      {/* Footer (hidden on mobile to prevent overlap) */}
+      <div className="hidden md:flex mt-0.5 border-t border-slate-850 pt-1 flex-col md:flex-row justify-between items-start md:items-center gap-1 text-[10px] text-slate-500 no-print">
         <div>
           <p className="font-bold text-slate-350 uppercase tracking-wider">{companyDetails?.name || ''}</p>
           <p className="text-slate-450">{companyDetails?.address || ''}</p>
@@ -768,6 +1429,181 @@ const Transaction = () => {
           <p>Time: <span className="font-mono text-amber-500/80 font-bold">{time.toLocaleTimeString()}</span></p>
         </div>
       </div>
+
+      {/* TRANSACTION LOOKUP & EDIT MODAL */}
+      {showLookupModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-fade-in">
+          <div className="w-full max-w-4xl bg-slate-950 border border-slate-700/80 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
+            {/* Modal Header */}
+            <div className="px-5 py-3.5 bg-slate-900/90 border-b border-slate-800 flex justify-between items-center">
+              <div className="flex items-center space-x-2.5">
+                <div className="p-1.5 bg-amber-500/20 text-amber-400 rounded-lg">
+                  <Search className="h-4 w-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <span className="text-black font-extrabold">Find &amp; Edit Transaction / Receipt</span>
+                    <span className="text-[10px] bg-amber-500/20 text-slate-900 border border-amber-500/30 px-2 py-0.5 rounded font-mono font-bold">
+                      {modalFilteredTx.length} records
+                    </span>
+                  </h3>
+                  <p className="text-[11px] text-slate-600">Select any transaction to load it into the form for editing.</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowLookupModal(false)}
+                className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Search Input Bar */}
+            <div className="p-3 border-b border-slate-850 bg-slate-900/40">
+              <div className="relative">
+                <Search className="h-4 w-4 absolute left-3 top-2.5 text-slate-400" />
+                <input
+                  ref={lookupSearchInputRef}
+                  type="text"
+                  autoFocus
+                  value={lookupSearch}
+                  onChange={(e) => {
+                    setLookupSearch(e.target.value);
+                    setLookupSelectedIdx(0);
+                  }}
+                  onKeyDown={handleLookupKeyDown}
+                  placeholder="Type receipt #, customer name, mobile, deal #... (↑/↓ to navigate, Enter to select, ESC to close)"
+                  className="w-full pl-9 pr-4 py-2 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500 font-sans"
+                />
+              </div>
+            </div>
+
+            {/* Table Container */}
+            <div className="flex-1 overflow-y-auto overflow-x-auto min-h-[300px]">
+              <table className="w-full text-left text-xs">
+                <thead className="sticky top-0 bg-slate-900 text-slate-400 font-semibold border-b border-slate-800 text-[11px] uppercase tracking-wider">
+                  <tr>
+                    <th className="py-2.5 px-3">Receipt #</th>
+                    <th className="py-2.5 px-3">Date</th>
+                    <th className="py-2.5 px-3">Customer</th>
+                    <th className="py-2.5 px-3">Mobile</th>
+                    <th className="py-2.5 px-3">Deal #</th>
+                    <th className="py-2.5 px-3 text-right">Amount Paid</th>
+                    <th className="py-2.5 px-3 text-center">Mode</th>
+                    <th className="py-2.5 px-3 text-center">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-850">
+                  {modalFilteredTx.length === 0 ? (
+                    <tr>
+                      <td colSpan="8" className="py-12 text-center text-slate-500 italic">
+                        No transactions match "{lookupSearch}"
+                      </td>
+                    </tr>
+                  ) : (
+                    modalFilteredTx.map((tx, idx) => {
+                      const isSelected = idx === lookupSelectedIdx;
+                      const dDate = tx.tranDate ? tx.tranDate.split('T')[0] : '';
+                      return (
+                        <tr
+                          key={tx._id}
+                          onClick={() => {
+                            loadTransactionIntoForm(tx);
+                            setShowLookupModal(false);
+                            triggerToast(`Loaded Receipt #${tx.transactionNo} for editing`);
+                          }}
+                          className={`cursor-pointer transition-colors ${
+                            isSelected
+                              ? 'bg-amber-500/15 border-l-4 border-amber-500'
+                              : 'hover:bg-slate-900/60'
+                          }`}
+                        >
+                          <td className="py-2.5 px-3 font-mono font-bold text-amber-400">
+                            #{tx.transactionNo}
+                          </td>
+                          <td className="py-2.5 px-3 text-slate-300 font-mono">
+                            {dDate}
+                          </td>
+                          <td className="py-2.5 px-3 font-semibold text-slate-100">
+                            <div>{tx.customerId?.name || 'N/A'}</div>
+                            {tx.customerId?.fatherHusbandName && (
+                              <div className="text-[10px] text-amber-400 font-normal">S/o: {tx.customerId.fatherHusbandName}</div>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono text-slate-400">
+                            {tx.customerId?.mobile || '—'}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono text-sky-400">
+                            <div>#{tx.dealId?.dealNo || '—'}</div>
+                            {tx.remarks && (
+                              <div className="text-[10px] text-amber-300 font-sans italic font-normal mt-0.5 max-w-[180px] truncate" title={tx.remarks}>
+                                💬 {tx.remarks}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-400">
+                            ₹{formatIndianCurrency(tx.totalPaid || 0)}
+                          </td>
+                          <td className="py-2.5 px-3 text-center uppercase font-mono text-[10px]">
+                            <span className="px-2 py-0.5 bg-slate-900 border border-slate-800 rounded text-slate-300">
+                              {tx.payMode || 'cash'}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3 text-center">
+                            <div className="flex items-center justify-center space-x-1.5">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  loadTransactionIntoForm(tx);
+                                  setShowLookupModal(false);
+                                  triggerToast(`Loaded Receipt #${tx.transactionNo} for editing`);
+                                }}
+                                className="px-3 py-1 bg-amber-400 hover:bg-amber-300 text-black border border-amber-500 rounded-lg text-[11px] font-bold flex items-center space-x-1 transition-all cursor-pointer shadow-sm"
+                              >
+                                <Edit3 className="h-3 w-3 text-black stroke-[2.5]" />
+                                <span className="text-black font-bold">Select / Edit</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleDeleteTran(tx);
+                                }}
+                                className="p-1 text-rose-400 hover:text-rose-200 hover:bg-rose-950/40 border border-rose-800/60 rounded-lg transition-all cursor-pointer"
+                                title="Delete Receipt"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="px-5 py-2.5 bg-slate-900 border-t border-slate-800 flex justify-between items-center text-xs text-slate-300">
+              <div>
+                <span className="font-mono text-amber-400 font-bold">↑ / ↓</span> to navigate rows &nbsp;|&nbsp;{' '}
+                <span className="font-mono text-amber-400 font-bold">Enter</span> to select &nbsp;|&nbsp;{' '}
+                <span className="font-mono text-amber-400 font-bold">ESC</span> to close
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowLookupModal(false)}
+                className="px-3 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {toast && (
         <Toast

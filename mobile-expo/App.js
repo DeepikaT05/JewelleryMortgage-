@@ -29,8 +29,8 @@ const getManifestIP = () => {
   return '192.168.1.35'; // Fallback
 };
 
-const DEFAULT_CLIENT_URL = 'http://jewellery.stafftrack.cloud';
-const DEFAULT_API_URL = 'http://jewellery.stafftrack.cloud';
+const DEFAULT_CLIENT_URL = 'https://jewellery.stafftrack.cloud';
+const DEFAULT_API_URL = 'https://jewellery.stafftrack.cloud';
 
 export default function App() {
   return (
@@ -47,6 +47,7 @@ function MainApp() {
   
   // Auth states
   const [token, setToken] = useState('');
+  const [currentUser, setCurrentUser] = useState(null);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -61,9 +62,17 @@ function MainApp() {
 
   const loadSettings = async () => {
     try {
-      const storedToken = await AsyncStorage.getItem('token');
+      const [storedToken, storedUser] = await Promise.all([
+        AsyncStorage.getItem('token'),
+        AsyncStorage.getItem('currentUser')
+      ]);
       if (storedToken) {
         setToken(storedToken);
+      }
+      if (storedUser) {
+        try {
+          setCurrentUser(JSON.parse(storedUser));
+        } catch (e) {}
       }
     } catch (err) {
       console.error('Failed to load settings', err);
@@ -96,8 +105,12 @@ function MainApp() {
       const data = await response.json();
 
       if (response.ok && data.token) {
-        // Save token
+        // Save token and user details
         await AsyncStorage.setItem('token', data.token);
+        if (data.user) {
+          await AsyncStorage.setItem('currentUser', JSON.stringify(data.user));
+          setCurrentUser(data.user);
+        }
         setToken(data.token);
         
         // Reset login form inputs
@@ -116,8 +129,9 @@ function MainApp() {
 
   const handleLogout = async () => {
     try {
-      await AsyncStorage.removeItem('token');
+      await AsyncStorage.multiRemove(['token', 'currentUser']);
       setToken('');
+      setCurrentUser(null);
     } catch (err) {
       console.error(err);
     }
@@ -125,7 +139,7 @@ function MainApp() {
 
   const handleNavigationStateChange = (navState) => {
     // If the webview navigates back to /login (e.g. user clicked logout inside the website)
-    if (navState.url.includes('/login')) {
+    if (navState.url.includes('/login') && !navState.loading) {
       handleLogout();
     }
   };
@@ -139,10 +153,16 @@ function MainApp() {
     );
   }
 
-  // Inject token and server_url to localStorage when launching the WebView so user is logged in automatically
+  // Inject token, server_url, and currentUser to localStorage when launching the WebView so user is logged in automatically
+  const userJson = currentUser ? JSON.stringify(currentUser) : 'null';
   const injectedJS = `
-    localStorage.setItem('token', '${token}');
-    localStorage.setItem('server_url', '${apiUrl}');
+    try {
+      localStorage.setItem('token', '${token}');
+      localStorage.setItem('server_url', '${apiUrl}');
+      if (${userJson !== 'null'}) {
+        localStorage.setItem('currentUser', ${JSON.stringify(userJson)});
+      }
+    } catch(e) {}
     true;
   `;
 
@@ -153,12 +173,15 @@ function MainApp() {
       {token && clientUrl ? (
         <View style={{ flex: 1 }}>
           <WebView 
-            source={{ uri: `${clientUrl.replace(/\/$/, '')}/deal-master` }}
+            source={{ uri: `${clientUrl.replace(/\/$/, '')}/deal-master?v=1.0.2` }}
             originWhitelist={['*']}
             mixedContentMode="always"
+            cacheEnabled={false}
+            cacheMode="LOAD_NO_CACHE"
             allowUniversalAccessFromFileURLs={true}
             allowFileAccess={true}
             injectedJavaScriptBeforeContentLoaded={injectedJS}
+            injectedJavaScript={injectedJS}
             onNavigationStateChange={handleNavigationStateChange}
             onError={(syntheticEvent) => {
               const { nativeEvent } = syntheticEvent;
@@ -212,7 +235,7 @@ function MainApp() {
                   style={styles.logoImage} 
                 />
                 <Text style={styles.title}>Girvi Mortgage App</Text>
-                <Text style={styles.subtitle}>Store Manager Panel</Text>
+                <Text style={styles.subtitle}>Store Manager Panel (v1.0.2)</Text>
               </View>
 
               <View style={styles.form}>

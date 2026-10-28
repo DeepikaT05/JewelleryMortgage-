@@ -40,12 +40,22 @@ const DealSchema = new mongoose.Schema({
   interestAmountPerMonth: { type: Number, default: 0 }, // auto computed: dealAmount * interestRatePerMonth / 100
   returnPeriodMonths: { type: Number, default: 12 },
   payMode: { type: String, enum: ['cash', 'bank'], default: 'cash' },
-  bankId: { type: mongoose.Schema.Types.ObjectId, ref: 'Bank' },
+  bankId: { 
+    type: mongoose.Schema.Types.ObjectId, 
+    ref: 'Bank',
+    set: v => (v === '' ? undefined : v)
+  },
   chequeNo: String,
-  chequeDate: Date,
+  chequeDate: {
+    type: Date,
+    set: v => (v === '' ? undefined : v)
+  },
   location: String,
   remarks: String,
-  stopDate: Date,
+  stopDate: {
+    type: Date,
+    set: v => (v === '' ? undefined : v)
+  },
   status: { type: String, enum: ['active', 'settled', 'overdue'], default: 'active' },
   dealStartDate: { type: Date, default: Date.now },
   dealEndDate: Date, // dealStartDate + returnPeriodMonths
@@ -111,6 +121,16 @@ DealSchema.pre('save', function (next) {
   }
   if (!this.paidUpto) {
     this.paidUpto = this.dealDate || this.dealStartDate;
+  }
+
+  // Deal amount guard: cannot exceed total estimated value of jewelry items (on new deal or when items/amount are edited)
+  if (this.isNew || this.isModified('dealAmount') || this.isModified('items')) {
+    if (!this.items || this.items.length === 0 || this.totalValue <= 0) {
+      return next(new Error('Jewellery items with a valid estimated value greater than 0 are required'));
+    }
+    if (Number(this.dealAmount) > Number(this.totalValue)) {
+      return next(new Error(`Deal Amount (₹${this.dealAmount}) cannot exceed Total Estimated Value (₹${this.totalValue}). Kam ka hi amount deal ho sakta hai.`));
+    }
   }
 
   next();

@@ -1,6 +1,7 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import axios from 'axios';
+import { formatIndianCurrency } from '../utils/format';
 import { 
   LayoutDashboard, 
   Users, 
@@ -10,6 +11,7 @@ import {
   ArrowLeftRight, 
   ArrowDownLeft,
   ArrowUpRight,
+  ArrowLeft,
   TrendingUp, 
   Database, 
   Briefcase,
@@ -30,7 +32,8 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Search,
-  ShieldCheck
+  ShieldCheck,
+  Edit3
 } from 'lucide-react';
 
 const Layout = ({ children }) => {
@@ -93,9 +96,80 @@ const Layout = ({ children }) => {
   const [ledgerTransactions, setLedgerTransactions] = useState([]);
   const [ledgerTxActiveIndex, setLedgerTxActiveIndex] = useState(0);
   const [ledgerSubTab, setLedgerSubTab] = useState('details'); // Default to details for full ledger statements
+  const [statementSummary, setStatementSummary] = useState({ openingBalance: 0, totalAdd: 0, totalDeduct: 0, closingBalance: 0 });
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [showTxForm, setShowTxForm] = useState(false);
+  const [showEditVoucherModal, setShowEditVoucherModal] = useState(false);
+  const [editVoucherForm, setEditVoucherForm] = useState({
+    id: '',
+    txId: '',
+    isOperation: false,
+    voucherNo: '',
+    voucherType: 'receipt',
+    date: new Date().toISOString().split('T')[0],
+    category: '',
+    accountId: '',
+    amount: '',
+    partyName: '',
+    remarks: '',
+    saving: false
+  });
   const [isPrintLedgerHovered, setIsPrintLedgerHovered] = useState(false);
+  const [detailSearchQuery, setDetailSearchQuery] = useState('');
+  const detailSearchInputRef = useRef(null);
+
+  // Auto-focus search input when opening detailed statements
+  useEffect(() => {
+    if (showLedgerModal && ledgerSubTab === 'details') {
+      const timer = setTimeout(() => {
+        detailSearchInputRef.current?.focus();
+      }, 80);
+      return () => clearTimeout(timer);
+    }
+  }, [showLedgerModal, ledgerSubTab]);
+
+  const getFYStartDate = () => {
+    const now = new Date();
+    const year = now.getMonth() < 3 ? now.getFullYear() - 1 : now.getFullYear();
+    return `${year}-04-01`;
+  };
+  const [detailFromDate, setDetailFromDate] = useState(getFYStartDate);
+  const [detailToDate, setDetailToDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [detailFilterPeriod, setDetailFilterPeriod] = useState('fy'); // 'fy' | 'month' | 'today' | 'all' | 'custom'
+
+  // Filtered transactions for Detailed Statement type-search
+  const filteredLedgerTransactions = useMemo(() => {
+    if (!ledgerTransactions || ledgerTransactions.length === 0) return [];
+    const q = detailSearchQuery.trim().toLowerCase();
+    if (!q) return ledgerTransactions;
+    return ledgerTransactions.filter(t => {
+      const dealNo = String(t.dealNo || '').toLowerCase();
+      const trnNo = String(t.transactionNo || '').toLowerCase();
+      const refNo = String(t.refNo || '').toLowerCase();
+      const party = String(t.partyName || '').toLowerCase();
+      const phone = String(t.partyPhone || '').toLowerCase();
+      const station = String(t.partyStation || '').toLowerCase();
+      const narration = String(t.particulars || t.remarks || '').toLowerCase();
+      const voucherType = String(t.voucherType || '').toLowerCase();
+      const type = String(t.type || '').toLowerCase();
+      const amt = String(t.amount || '');
+      const date = t.date ? new Date(t.date).toLocaleDateString('en-IN') : '';
+
+      return (
+        dealNo.includes(q) ||
+        trnNo.includes(q) ||
+        refNo.includes(q) ||
+        party.includes(q) ||
+        phone.includes(q) ||
+        station.includes(q) ||
+        narration.includes(q) ||
+        voucherType.includes(q) ||
+        type.includes(q) ||
+        amt.includes(q) ||
+        date.includes(q)
+      );
+    });
+  }, [ledgerTransactions, detailSearchQuery]);
 
   // Forms
   const [newAccForm, setNewAccForm] = useState({ name: '', group: 'cash', customGroup: '', openingBalance: 0 });
@@ -261,6 +335,41 @@ const Layout = ({ children }) => {
     }
   };
 
+  // Source voucher of a cash/bank ledger row. Receipts also carry their parent dealNo, so check them first.
+  const ledgerTxTarget = (tx) => (
+    tx.refType !== 'deal' && tx.transactionNo ? { target: 'transaction', refNo: tx.transactionNo }
+    : tx.dealNo ? { target: 'deal', refNo: tx.dealNo }
+    : { target: null, refNo: tx._id }
+  );
+
+  // Open the Deal / Receipt page pre-filled with the clicked voucher
+  const openVoucher = (target, refNo, statementContext) => {
+    navigate(target === 'deal' ? '/deal-master' : '/transaction', {
+      state: {
+        [target === 'deal' ? 'dealNo' : 'transactionNo']: refNo,
+        fromCtrlLStatement: true,
+        statementContext
+      }
+    });
+  };
+
+  const openLedgerModalTx = (t) => {
+    const { target, refNo } = ledgerTxTarget(t);
+    if (!target) {
+      handleOpenEditVoucher(t);
+      return;
+    }
+    setShowLedgerModal(false);
+    openVoucher(target, refNo, {
+      selectedLedgerId,
+      detailFromDate,
+      detailToDate,
+      detailFilterPeriod,
+      ledgerSubTab: 'details',
+      fromPage: location.pathname
+    });
+  };
+
   const fetchLedgerStatement = async (item, fromD, toD) => {
     if (!item) return;
     setCtrlLStatementLoading(true);
@@ -340,13 +449,12 @@ const Layout = ({ children }) => {
             date: dateStr,
             fullDate: tx.date,
             type: typeLabel,
-            narration: tx.remarks || `Ledger Tx #${tx._id.slice(-6)}`,
+            narration: tx.particulars || tx.remarks || `Ledger Tx #${tx._id.slice(-6)}`,
             receipt: debit,
             payment: credit,
             balance: runningBal,
             balanceType: runningBal >= 0 ? 'Dr' : 'Cr',
-            target: 'ledgerTx',
-            refNo: tx._id
+            ...ledgerTxTarget(tx)
           };
         });
 
@@ -376,58 +484,86 @@ const Layout = ({ children }) => {
   };
 
   const handleAlterTransaction = (txRow) => {
-    setShowCtrlLLookup(false);
     if (!txRow) return;
-
-    const statementContext = {
-      selectedLedgerItem,
-      ctrlLFromDate,
-      ctrlLToDate,
-      ctrlLStatementIndex
-    };
-
-    if (txRow.target === 'deal') {
-      navigate('/deal-master', { 
-        state: { 
-          dealNo: txRow.refNo,
-          fromCtrlLStatement: true,
-          statementContext
-        } 
+    if (txRow.target) {
+      setShowCtrlLLookup(false);
+      openVoucher(txRow.target, txRow.refNo, {
+        selectedLedgerItem,
+        ctrlLFromDate,
+        ctrlLToDate,
+        ctrlLStatementIndex,
+        fromPage: location.pathname
       });
-    } else if (txRow.target === 'transaction') {
-      navigate('/transaction', { 
-        state: { 
-          transactionNo: txRow.refNo,
-          fromCtrlLStatement: true,
-          statementContext
-        } 
-      });
-    } else if (txRow.target === 'ledgerTx') {
-      setSelectedLedgerId(selectedLedgerItem?.rawId);
-      setShowLedgerModal(true);
+    } else {
+      // Manual entry / Operation voucher (Receipt, Payment, Contra, Journal)
+      handleOpenEditVoucher(txRow.raw || txRow);
     }
   };
 
-  // Reopen Ctrl+L Statement modal when coming back from deal-master or transaction
-  useEffect(() => {
-    const handleReopenStatement = (e) => {
-      const ctx = e.detail;
-      if (ctx && ctx.selectedLedgerItem) {
-        setSelectedLedgerItem(ctx.selectedLedgerItem);
-        if (ctx.ctrlLFromDate) setCtrlLFromDate(ctx.ctrlLFromDate);
-        if (ctx.ctrlLToDate) setCtrlLToDate(ctx.ctrlLToDate);
-        fetchLedgerStatement(ctx.selectedLedgerItem, ctx.ctrlLFromDate || ctrlLFromDate, ctx.ctrlLToDate || ctrlLToDate);
-        setCtrlLStep('statement');
-        if (ctx.ctrlLStatementIndex !== undefined) {
-          setCtrlLStatementIndex(ctx.ctrlLStatementIndex);
-        }
-        setShowCtrlLLookup(true);
-      }
-    };
+  const handleDeleteCtrlLRow = async (row) => {
+    if (!row) return;
+    const tx = row.raw || row;
 
-    window.addEventListener('reopen-ctrl-l-statement', handleReopenStatement);
-    return () => window.removeEventListener('reopen-ctrl-l-statement', handleReopenStatement);
-  }, [ctrlLFromDate, ctrlLToDate]);
+    // 1. Transaction / Repayment Receipt
+    if (row.target === 'transaction' || tx.refType === 'transaction') {
+      const tranId = tx.refId || tx.id || tx._id;
+      const tranNo = row.refNo || tx.transactionNo || '';
+      if (!window.confirm(`Are you sure you want to delete Transaction / Receipt ${tranNo ? '#' + tranNo : ''}? This will revert deal status and delete its accounting entries.`)) {
+        return;
+      }
+      try {
+        await axios.delete(`/api/transactions/${tranId}`);
+        fetchLedgerStatement(selectedLedgerItem, ctrlLFromDate, ctrlLToDate);
+        fetchLedgers();
+      } catch (err) {
+        console.error('Error deleting transaction:', err);
+        alert(err.response?.data?.message || 'Error deleting transaction');
+      }
+      return;
+    }
+
+    // 2. Deal
+    if (row.target === 'deal' || tx.refType === 'deal') {
+      const dealId = tx.refId || tx.id || tx._id;
+      const dealNo = row.refNo || tx.dealNo || '';
+      if (!window.confirm(`Are you sure you want to delete Deal #${dealNo}? This will delete the deal and all its pledge items.`)) {
+        return;
+      }
+      try {
+        await axios.delete(`/api/deals/${dealId}`);
+        fetchLedgerStatement(selectedLedgerItem, ctrlLFromDate, ctrlLToDate);
+        fetchLedgers();
+      } catch (err) {
+        console.error('Error deleting deal:', err);
+        alert(err.response?.data?.message || 'Error deleting deal');
+      }
+      return;
+    }
+
+    // 3. Operation Voucher or Manual Ledger Entry (Receipt, Payment, Contra, Journal)
+    const opId = tx.refId || tx.operation?._id || tx.operationId;
+    const txId = tx._id;
+    const vName = row.narration || tx.remarks || 'this entry';
+    if (!window.confirm(`Are you sure you want to delete "${vName}"? This will reverse the ledger balance.`)) {
+      return;
+    }
+    try {
+      if (opId) {
+        await axios.delete(`/api/operations/voucher/${opId}`);
+      } else if (txId) {
+        await axios.delete(`/api/ledgers/transactions/${txId}`);
+      }
+      fetchLedgerStatement(selectedLedgerItem, ctrlLFromDate, ctrlLToDate);
+      if (selectedLedgerId) fetchLedgerTx(selectedLedgerId);
+      fetchLedgers();
+    } catch (err) {
+      console.error('Error deleting voucher/entry:', err);
+      alert(err.response?.data?.message || 'Error deleting entry');
+    }
+  };
+
+  const handleCloseLedgerModal = () => setShowLedgerModal(false);
+
 
   const fetchLedgers = async () => {
     try {
@@ -443,18 +579,95 @@ const Layout = ({ children }) => {
     }
   };
 
-  const fetchLedgerTx = async (id) => {
+
+  const fetchLedgerTx = async (id, fromD = detailFromDate, toD = detailToDate, period = detailFilterPeriod) => {
     if (!id) return;
     try {
-      const res = await axios.get(`/api/ledgers/${id}/transactions`);
+      const queryParams = [];
+      if (period !== 'all') {
+        const start = fromD || getFYStartDate();
+        const end = toD || new Date().toISOString().split('T')[0];
+        queryParams.push(`startDate=${start}`);
+        queryParams.push(`endDate=${end}`);
+      }
+      const qs = queryParams.length ? `?${queryParams.join('&')}` : '';
+      const res = await axios.get(`/api/ledgers/${id}/transactions${qs}`);
       const txs = Array.isArray(res.data) ? res.data : (res.data?.transactions || []);
       setLedgerTransactions(txs);
+      if (res.data && res.data.closingBalance !== undefined) {
+        setStatementSummary({
+          openingBalance: res.data.openingBalance || 0,
+          totalAdd: res.data.totalAdd || 0,
+          totalDeduct: res.data.totalDeduct || 0,
+          closingBalance: res.data.closingBalance || 0
+        });
+      }
       setLedgerTxActiveIndex(0);
     } catch (err) {
       console.error('Error fetching ledger transactions:', err);
       setLedgerTransactions([]);
     }
   };
+
+  const handleDetailPeriodChange = (period) => {
+    setDetailFilterPeriod(period);
+    const today = new Date().toISOString().split('T')[0];
+    let fromD = '';
+    let toD = today;
+    if (period === 'fy') {
+      fromD = getFYStartDate();
+    } else if (period === 'month') {
+      const now = new Date();
+      fromD = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+    } else if (period === 'today') {
+      fromD = today;
+    } else if (period === 'all') {
+      fromD = '';
+      toD = '';
+    }
+    setDetailFromDate(fromD);
+    setDetailToDate(toD);
+    if (selectedLedgerId) {
+      fetchLedgerTx(selectedLedgerId, fromD, toD, period);
+    }
+  };
+
+  // Reopen Ctrl+L Statement modal when coming back from deal-master or transaction
+  useEffect(() => {
+    const handleReopenStatement = (e) => {
+      // Consumed here; a leftover copy would pop the statement open on some later, unrelated navigation
+      sessionStorage.removeItem('reopen_ledger_ctx');
+      const ctx = e.detail;
+      if (ctx) {
+        if (ctx.detailFromDate) setDetailFromDate(ctx.detailFromDate);
+        if (ctx.detailToDate) setDetailToDate(ctx.detailToDate);
+        if (ctx.detailFilterPeriod) setDetailFilterPeriod(ctx.detailFilterPeriod);
+        if (ctx.selectedLedgerId) {
+          setSelectedLedgerId(ctx.selectedLedgerId);
+          fetchLedgerTx(ctx.selectedLedgerId, ctx.detailFromDate || detailFromDate, ctx.detailToDate || detailToDate, ctx.detailFilterPeriod || detailFilterPeriod);
+        }
+        if (ctx.selectedLedgerItem) {
+          setSelectedLedgerItem(ctx.selectedLedgerItem);
+          if (ctx.ctrlLFromDate) setCtrlLFromDate(ctx.ctrlLFromDate);
+          if (ctx.ctrlLToDate) setCtrlLToDate(ctx.ctrlLToDate);
+          fetchLedgerStatement(ctx.selectedLedgerItem, ctx.ctrlLFromDate || ctrlLFromDate, ctx.ctrlLToDate || ctrlLToDate);
+          setCtrlLStep('statement');
+          if (ctx.ctrlLStatementIndex !== undefined) {
+            setCtrlLStatementIndex(ctx.ctrlLStatementIndex);
+          }
+          setShowCtrlLLookup(true);
+          setShowLedgerModal(false);
+        } else {
+          setLedgerSubTab('details');
+          fetchLedgers();
+          setShowLedgerModal(true);
+        }
+      }
+    };
+
+    window.addEventListener('reopen-ctrl-l-statement', handleReopenStatement);
+    return () => window.removeEventListener('reopen-ctrl-l-statement', handleReopenStatement);
+  }, [ctrlLFromDate, ctrlLToDate, detailFromDate, detailToDate, detailFilterPeriod]);
 
   useEffect(() => {
     if (showLedgerModal) {
@@ -463,10 +676,22 @@ const Layout = ({ children }) => {
   }, [showLedgerModal]);
 
   useEffect(() => {
-    if (selectedLedgerId && showLedgerModal) {
-      fetchLedgerTx(selectedLedgerId);
+    if (selectedLedgerId && showLedgerModal && ledgerSubTab === 'details') {
+      fetchLedgerTx(selectedLedgerId, detailFromDate, detailToDate, detailFilterPeriod);
     }
-  }, [selectedLedgerId, showLedgerModal]);
+  }, [selectedLedgerId, showLedgerModal, ledgerSubTab]);
+
+  // Reopen ledger modal on navigation if return context is saved in sessionStorage
+  useEffect(() => {
+    const savedCtx = sessionStorage.getItem('reopen_ledger_ctx');
+    if (savedCtx) {
+      sessionStorage.removeItem('reopen_ledger_ctx');
+      try {
+        const ctx = JSON.parse(savedCtx);
+        window.dispatchEvent(new CustomEvent('reopen-ctrl-l-statement', { detail: ctx }));
+      } catch (e) {}
+    }
+  }, [location.pathname]);
 
   // Auto-focus first input box on page navigation
   useEffect(() => {
@@ -479,15 +704,27 @@ const Layout = ({ children }) => {
     return () => clearTimeout(timer);
   }, [location.pathname]);
 
+  const ledgerSubTabRef = useRef(ledgerSubTab);
+  ledgerSubTabRef.current = ledgerSubTab;
+  const showLedgerModalRef = useRef(showLedgerModal);
+  showLedgerModalRef.current = showLedgerModal;
+  const showTxFormRef = useRef(showTxForm);
+  showTxFormRef.current = showTxForm;
+  const showCreateFormRef = useRef(showCreateForm);
+  showCreateFormRef.current = showCreateForm;
+  const showCtrlLLookupRef = useRef(showCtrlLLookup);
+  showCtrlLLookupRef.current = showCtrlLLookup;
+
   // Global Keyboard Shortcuts (F2 for New, ESC for Back/Cancel, Alt + L for Ledger, PageUp/PageDown/Enter navigation, Arrow Key field navigation)
   useEffect(() => {
     const handleKeyDown = (e) => {
-      // 1. Alt + L or Ctrl + L: Toggle Ledger Modal
-      if ((e.altKey && e.key.toLowerCase() === 'l') || (e.ctrlKey && e.key.toLowerCase() === 'l')) {
+      // 1. Alt + L: Toggle Ledger Modal (Ctrl+L handled in handleCtrlLShortcut)
+      if (e.altKey && e.key.toLowerCase() === 'l') {
         e.preventDefault();
-        setLedgerSubTab('details');
+        setLedgerSubTab('list');
         setShowCreateForm(false);
         setShowTxForm(false);
+        fetchLedgers();
         setShowLedgerModal(prev => !prev);
       }
       
@@ -500,11 +737,30 @@ const Layout = ({ children }) => {
 
       // 3. Escape: Back / Cancel
       if (e.key === 'Escape') {
-        if (showLedgerModal) {
+        if (showCtrlLLookupRef.current) {
+          // Handled exclusively by Marg ERP handleCtrlLNavigation
+          return;
+        }
+        if (showLedgerModalRef.current) {
           e.preventDefault();
-          setShowLedgerModal(false);
+          e.stopPropagation();
+          if (showTxFormRef.current) {
+            setShowTxForm(false);
+          } else if (showCreateFormRef.current) {
+            setShowCreateForm(false);
+          } else {
+            if (ledgerSubTabRef.current === 'details') {
+              setLedgerSubTab('list');
+            } else {
+              setShowLedgerModal(false);
+            }
+          }
+          return;
         } else {
-          const cancelBtn = document.getElementById('toolbar-cancel-button');
+          // A page's own popup is open: its handler closes it, nothing else should fire
+          if (document.querySelector('main .fixed.inset-0')) return;
+          // Page opened from a ledger statement: Esc returns to that statement (not clear/cancel the form)
+          const cancelBtn = document.getElementById('return-to-ledger-button') || document.getElementById('toolbar-cancel-button');
           if (cancelBtn) {
             e.preventDefault();
             cancelBtn.click();
@@ -668,14 +924,122 @@ const Layout = ({ children }) => {
     }
   };
 
-  const handleDeleteTx = async (txId) => {
-    if (!window.confirm('Are you sure you want to delete this transaction?')) return;
+  const handleOpenEditVoucher = (t) => {
+    if (!t) return;
+    if (!ledgers || ledgers.length === 0) {
+      fetchLedgers();
+    }
+    const rawTx = t.raw || t;
+    const op = rawTx.operation;
+    const isOp = Boolean(rawTx.refId || op || rawTx.operationId);
+    const opId = rawTx.refId || op?._id || rawTx.operationId;
+    const vType = (op?.voucherType || rawTx.voucherType || (rawTx.type === 'add' ? 'receipt' : 'payment')).toLowerCase();
+
+    const rawParticulars = rawTx.particulars || '';
+    const cleanParticulars = (rawParticulars === 'RECEIPT Entry' || rawParticulars === 'PAYMENT Entry') ? '' : rawParticulars;
+
+    setEditVoucherForm({
+      id: isOp ? String(opId) : String(rawTx._id),
+      txId: rawTx._id,
+      isOperation: isOp,
+      voucherNo: rawTx.refNo || op?.voucherNo || (isOp ? `V-${String(opId).slice(-4)}` : `#${String(rawTx._id || '').slice(-6)}`),
+      voucherType: vType,
+      date: rawTx.date || rawTx.fullDate ? new Date(rawTx.date || rawTx.fullDate).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
+      category: op?.category || cleanParticulars || (vType === 'receipt' ? 'Receipt Voucher' : 'Payment Voucher'),
+      accountId: rawTx.accountId || selectedLedgerId || selectedLedgerItem?.rawId,
+      amount: rawTx.amount || rawTx.receipt || rawTx.payment || '',
+      partyName: rawTx.partyName !== 'Cash Counter' && rawTx.partyName !== '-' ? rawTx.partyName : (op?.partyName || ''),
+      remarks: rawTx.remarks || cleanParticulars || '',
+      saving: false
+    });
+    setShowEditVoucherModal(true);
+  };
+
+  const handleSaveEditVoucher = async (e) => {
+    e?.preventDefault();
+    if (!editVoucherForm.amount || Number(editVoucherForm.amount) <= 0) {
+      alert('Please enter a valid amount');
+      return;
+    }
+    setEditVoucherForm(prev => ({ ...prev, saving: true }));
     try {
-      await axios.delete(`/api/ledgers/transactions/${txId}`);
+      if (editVoucherForm.isOperation && editVoucherForm.id) {
+        await axios.put(`/api/operations/voucher/${editVoucherForm.id}`, {
+          date: editVoucherForm.date,
+          category: editVoucherForm.category,
+          depositToAccountId: editVoucherForm.accountId,
+          toAccountId: editVoucherForm.accountId,
+          paidFromAccountId: editVoucherForm.accountId,
+          fromAccountId: editVoucherForm.accountId,
+          amount: Number(editVoucherForm.amount),
+          partyName: editVoucherForm.partyName,
+          remarks: editVoucherForm.remarks
+        });
+      } else {
+        await axios.put(`/api/ledgers/transactions/${editVoucherForm.txId}`, {
+          date: editVoucherForm.date,
+          amount: Number(editVoucherForm.amount),
+          remarks: editVoucherForm.remarks,
+          accountId: editVoucherForm.accountId
+        });
+      }
+      setShowEditVoucherModal(false);
+      if (selectedLedgerId) fetchLedgerTx(selectedLedgerId);
+      fetchLedgers();
+      if (selectedLedgerItem && ctrlLStep === 'statement') {
+        fetchLedgerStatement(selectedLedgerItem, ctrlLFromDate, ctrlLToDate);
+      }
+    } catch (err) {
+      console.error('Error saving voucher:', err);
+      alert(err.response?.data?.message || 'Error updating voucher');
+    } finally {
+      setEditVoucherForm(prev => ({ ...prev, saving: false }));
+    }
+  };
+
+  const handleDeleteVoucher = async () => {
+    if (!window.confirm(`Are you sure you want to delete this ${editVoucherForm.voucherType} voucher? This will remove the voucher and reverse its ledger balance.`)) {
+      return;
+    }
+    setEditVoucherForm(prev => ({ ...prev, saving: true }));
+    try {
+      if (editVoucherForm.isOperation && editVoucherForm.id) {
+        await axios.delete(`/api/operations/voucher/${editVoucherForm.id}`);
+      } else {
+        await axios.delete(`/api/ledgers/transactions/${editVoucherForm.txId}`);
+      }
+      setShowEditVoucherModal(false);
+      if (selectedLedgerId) fetchLedgerTx(selectedLedgerId);
+      fetchLedgers();
+      if (selectedLedgerItem && ctrlLStep === 'statement') {
+        fetchLedgerStatement(selectedLedgerItem, ctrlLFromDate, ctrlLToDate);
+      }
+    } catch (err) {
+      console.error('Error deleting voucher:', err);
+      alert(err.response?.data?.message || 'Error deleting voucher');
+    } finally {
+      setEditVoucherForm(prev => ({ ...prev, saving: false }));
+    }
+  };
+
+  const handleDeleteTx = async (txOrId) => {
+    const isObj = txOrId && typeof txOrId === 'object';
+    const txId = isObj ? txOrId._id : txOrId;
+    const opId = isObj ? (txOrId.refId || txOrId.operation?._id) : null;
+    const vName = isObj ? (txOrId.refNo || 'this entry') : 'this transaction';
+
+    if (!window.confirm(`Are you sure you want to delete ${vName}? This will remove the voucher and reverse its ledger balance.`)) return;
+    try {
+      if (opId) {
+        await axios.delete(`/api/operations/voucher/${opId}`);
+      } else {
+        await axios.delete(`/api/ledgers/transactions/${txId}`);
+      }
       fetchLedgerTx(selectedLedgerId);
       fetchLedgers();
     } catch (err) {
       console.error('Error deleting transaction:', err);
+      alert(err.response?.data?.message || 'Error deleting transaction');
     }
   };
 
@@ -824,6 +1188,7 @@ const Layout = ({ children }) => {
         if (isStoreUser && !allowedPaths.includes(location.pathname)) {
           navigate('/deal-master');
         }
+        setLoading(false);
         return;
       }
       
@@ -1019,7 +1384,8 @@ const Layout = ({ children }) => {
       const activeTag = document.activeElement ? document.activeElement.tagName.toLowerCase() : '';
       const isInput = ['input', 'textarea', 'select'].includes(activeTag) || document.activeElement?.isContentEditable;
 
-      if (isInput) return; // Allow normal input typing
+      // Allow normal input typing; skip keys a modal/page handler already consumed (else Enter in Ctrl+L also opens a sidebar page)
+      if (isInput || e.defaultPrevented || showCtrlLLookupRef.current || showLedgerModalRef.current) return;
 
       if (e.key === 'ArrowDown') {
         e.preventDefault();
@@ -1046,16 +1412,20 @@ const Layout = ({ children }) => {
       if ((e.ctrlKey || e.metaKey) && (e.key === 'l' || e.key === 'L')) {
         e.preventDefault();
         e.stopPropagation();
+        setShowLedgerModal(false);
+        setShowCreateSidebarGroupModal(false);
         setShowCtrlLLookup(prev => {
-          const next = !prev;
-          if (next) {
+          if (!prev) {
             setCtrlLStep('list');
             setCtrlLSearchQuery('');
             setCtrlLActiveIndex(0);
-            setCtrlLStatementIndex(0);
             fetchCombinedLedgersList();
+            setTimeout(() => {
+              ctrlLSearchInputRef.current?.focus();
+            }, 100);
+            return true;
           }
-          return next;
+          return false;
         });
       }
     };
@@ -1064,36 +1434,83 @@ const Layout = ({ children }) => {
     return () => window.removeEventListener('keydown', handleCtrlLShortcut, true);
   }, []);
 
-  // Global Keydown Listener for showLedgerModal arrow navigation & Enter edit
+  // Global Keydown Listener for showLedgerModal arrow navigation & Enter/Escape & Keyboard Type-Search
   useEffect(() => {
-    if (!showLedgerModal || ledgerSubTab !== 'details') return;
+    if (!showLedgerModal) return;
 
     const handleLedgerModalKeyDown = (e) => {
+      const isSearchInput = document.activeElement === detailSearchInputRef.current;
       const activeTag = document.activeElement ? document.activeElement.tagName.toLowerCase() : '';
-      if (activeTag === 'input' || activeTag === 'textarea') return;
+      const isOtherInput = !isSearchInput && (activeTag === 'input' || activeTag === 'textarea' || activeTag === 'select');
 
-      const txList = ledgerTransactions || [];
-      if (txList.length === 0) return;
+      if (isOtherInput) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          document.activeElement.blur();
+        }
+        return;
+      }
 
-      if (e.key === 'ArrowDown') {
+      if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
-        setLedgerTxActiveIndex(prev => (prev + 1) % txList.length);
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        e.stopPropagation();
-        setLedgerTxActiveIndex(prev => (prev - 1 + txList.length) % txList.length);
-      } else if (e.key === 'Enter') {
-        e.preventDefault();
-        e.stopPropagation();
-        const tx = txList[ledgerTxActiveIndex];
-        if (tx) {
-          setShowLedgerModal(false);
-          const refType = (tx.refType || '').toLowerCase();
-          if (refType === 'deal' || refType === 'sale') {
-            navigate('/deal-master', { state: { dealNo: tx.refId || tx.no } });
-          } else if (refType === 'transaction' || refType === 'receipt' || refType === 'rcpt') {
-            navigate('/transaction', { state: { transactionNo: tx.refId || tx.no } });
+        if (showTxForm) {
+          setShowTxForm(false);
+          return;
+        }
+        if (showCreateForm) {
+          setShowCreateForm(false);
+          return;
+        }
+        if (detailSearchQuery) {
+          setDetailSearchQuery('');
+          setLedgerTxActiveIndex(0);
+          return;
+        }
+        handleCloseLedgerModal();
+        return;
+      }
+
+      if (ledgerSubTab === 'details') {
+        const txList = filteredLedgerTransactions || [];
+
+        if (e.key === 'ArrowDown') {
+          if (txList.length === 0) return;
+          e.preventDefault();
+          e.stopPropagation();
+          setLedgerTxActiveIndex(prev => (prev + 1) % txList.length);
+          return;
+        }
+
+        if (e.key === 'ArrowUp') {
+          if (txList.length === 0) return;
+          e.preventDefault();
+          e.stopPropagation();
+          setLedgerTxActiveIndex(prev => (prev - 1 + txList.length) % txList.length);
+          return;
+        }
+
+        if (e.key === 'Backspace' && !isSearchInput) {
+          e.preventDefault();
+          e.stopPropagation();
+          setLedgerSubTab('list');
+          return;
+        }
+
+        if (e.key === 'Enter') {
+          if (txList.length === 0) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const tx = txList[ledgerTxActiveIndex] || txList[0];
+          if (tx) openLedgerModalTx(tx);
+          return;
+        }
+
+        // Auto-focus search input when pressing typing characters (a-z, 0-9, space, symbols)
+        if (!isSearchInput && e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
+          if (document.activeElement !== detailSearchInputRef.current) {
+            detailSearchInputRef.current?.focus();
           }
         }
       }
@@ -1101,7 +1518,7 @@ const Layout = ({ children }) => {
 
     window.addEventListener('keydown', handleLedgerModalKeyDown, true);
     return () => window.removeEventListener('keydown', handleLedgerModalKeyDown, true);
-  }, [showLedgerModal, ledgerSubTab, ledgerTransactions, ledgerTxActiveIndex, navigate]);
+  }, [showLedgerModal, ledgerSubTab, showTxForm, showCreateForm, filteredLedgerTransactions, ledgerTxActiveIndex, selectedLedgerId, detailFromDate, detailToDate, detailFilterPeriod, location.pathname, navigate, detailSearchQuery]);
 
   // Global Keydown Listener for showCtrlLLookup Marg ERP 4-screen navigation & Esc hierarchical back
   useEffect(() => {
@@ -1126,6 +1543,7 @@ const Layout = ({ children }) => {
           }
         } else if (e.key === 'Escape') {
           e.preventDefault();
+          e.stopPropagation();
           setCtrlLStep('datePrompt');
         }
       }
@@ -1150,6 +1568,7 @@ const Layout = ({ children }) => {
           }
         } else if (e.key === 'Escape') {
           e.preventDefault();
+          e.stopPropagation();
           setCtrlLStep('list');
         }
       }
@@ -1182,6 +1601,7 @@ const Layout = ({ children }) => {
           }
         } else if (e.key === 'Escape') {
           e.preventDefault();
+          e.stopPropagation();
           if (ctrlLSearchQuery) {
             setCtrlLSearchQuery('');
             setCtrlLActiveIndex(0);
@@ -1237,7 +1657,7 @@ const Layout = ({ children }) => {
 
           <div className="flex items-center space-x-2">
             <Coins className="h-5 w-5 md:h-6 md:w-6 text-primary-500" />
-            <span className="text-sm md:text-lg font-bold tracking-wide bg-gradient-to-r from-primary-400 to-amber-300 bg-clip-text text-transparent truncate max-w-[150px] sm:max-w-xs md:max-w-none">
+            <span className="text-sm md:text-lg font-heading font-black tracking-wide text-slate-100 truncate max-w-[150px] sm:max-w-xs md:max-w-none">
               {companyDetails ? companyDetails.name : 'Girvi Management'}
             </span>
           </div>
@@ -1601,7 +2021,7 @@ const Layout = ({ children }) => {
       </div>
 
       {/* 4. PERSISTENT FOOTER */}
-      <footer className="bg-slate-950 border-t border-slate-850 px-4 py-1.5 text-center text-[11px] text-slate-500 flex flex-col md:flex-row justify-between items-center no-print mt-auto">
+      <footer className="hidden md:flex bg-slate-950 border-t border-slate-850 px-4 py-1.5 text-center text-[11px] text-slate-500 flex-col md:flex-row justify-between items-center no-print mt-auto">
         <div>
           <span className="font-semibold text-slate-400">
             {companyDetails ? companyDetails.name : 'Gold-Silver Loan System'}
@@ -1624,36 +2044,43 @@ const Layout = ({ children }) => {
 
       {/* LEDGER OVERLAY MODAL (CTRL+L Shortcut) */}
       {showLedgerModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-fade-in no-print">
-          <div className="w-full max-w-5xl bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden">
+        <div id="ledger-modal-overlay" className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-fade-in no-print">
+          <div className="w-full max-w-7xl bg-[#fffdfa] border-2 border-[#dccbb5] rounded-2xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden">
             {/* Modal Header */}
-            <div className="flex justify-between items-center px-6 py-4 border-b border-slate-800 bg-slate-950/40">
-              <div className="flex items-center space-x-2">
-                <BookOpen className="h-6 w-6 text-primary-500" />
-                <h2 className="text-xl font-bold text-white tracking-wide">General Ledger & Accounts</h2>
+            <div className="flex justify-between items-center px-6 py-3.5 border-b-2 border-[#dccbb5] bg-[#f5ede0]">
+              <div className="flex items-center space-x-2.5">
+                <BookOpen className="h-6 w-6 text-[#1a1208]" />
+                <h2 className="text-xl font-black text-[#1a1208] tracking-wide">General Ledger & Accounts</h2>
               </div>
               <button 
-                onClick={() => setShowLedgerModal(false)}
-                className="p-1 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-all"
+                type="button"
+                onClick={handleCloseLedgerModal}
+                className="p-1.5 text-[#1a1208] hover:text-rose-600 rounded-lg hover:bg-[#ebdcc8] transition-all cursor-pointer"
+                title="Close (ESC)"
               >
-                <X className="h-6 w-6" />
+                <X className="h-6 w-6 text-[#1a1208]" />
               </button>
             </div>
 
             {/* Modal Tabs Selector */}
-            <div className="flex border-b border-slate-800 bg-slate-900/60 p-2">
+            <div className="flex border-b-2 border-[#dccbb5] bg-[#ebdcc8] p-2 space-x-2">
               <button
+                type="button"
                 onClick={() => setLedgerSubTab('list')}
-                className={`px-4 py-2 text-xs font-semibold rounded-lg transition-all ${
-                  ledgerSubTab === 'list' ? 'bg-primary-600 text-white' : 'text-slate-455 hover:text-slate-200'
+                className={`px-4 py-2 text-xs font-black rounded-lg transition-all cursor-pointer ${
+                  ledgerSubTab === 'list' ? 'bg-[#875522] text-white shadow-sm' : 'bg-white/80 hover:bg-white text-[#2b1b0e] border border-[#dccbb5]'
                 }`}
               >
                 Ledger Accounts List
               </button>
               <button
-                onClick={() => setLedgerSubTab('details')}
-                className={`px-4 py-2 text-xs font-semibold rounded-lg transition-all ${
-                  ledgerSubTab === 'details' ? 'bg-primary-600 text-white' : 'text-slate-455 hover:text-slate-200'
+                type="button"
+                onClick={() => {
+                  setLedgerSubTab('details');
+                  if (selectedLedgerId) fetchLedgerTx(selectedLedgerId, detailFromDate, detailToDate, detailFilterPeriod);
+                }}
+                className={`px-4 py-2 text-xs font-black rounded-lg transition-all cursor-pointer ${
+                  ledgerSubTab === 'details' ? 'bg-[#875522] text-white shadow-sm' : 'bg-white/80 hover:bg-white text-[#2b1b0e] border border-[#dccbb5]'
                 }`}
               >
                 Detailed Statements & DDs
@@ -1661,20 +2088,21 @@ const Layout = ({ children }) => {
             </div>
 
             {/* Modal Scrollable Body */}
-            <div className="flex-1 overflow-y-auto p-6 space-y-6 text-slate-300">
+            <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5 text-[#1a1208] bg-[#fcfaf7]">
               {/* TAB 1: ACCOUNTS LIST VIEW */}
               {ledgerSubTab === 'list' && (
                 <div className="space-y-4">
-                  <div className="flex justify-between items-center bg-slate-950/20 p-4 border border-slate-850 rounded-xl">
-                    <h3 className="text-sm font-bold text-white">Registered Ledger Accounts</h3>
+                  <div className="flex justify-between items-center bg-white p-3.5 border-2 border-[#dccbb5] rounded-xl shadow-xs">
+                    <h3 className="text-sm font-black text-[#1a1208]">Registered Ledger Accounts</h3>
                     <button
+                      type="button"
                       onClick={() => {
                         setEditingAccId(null);
                         setShowCreateForm(!showCreateForm);
                       }}
-                      className="px-3 py-1.5 bg-primary-600 hover:bg-primary-500 text-white text-xs font-semibold rounded-lg transition-colors flex items-center space-x-1"
+                      className="px-3.5 py-1.5 bg-[#875522] hover:bg-[#724619] text-white text-xs font-black rounded-lg transition-colors flex items-center space-x-1.5 shadow-xs cursor-pointer"
                     >
-                      {showCreateForm ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+                      {showCreateForm ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
                       <span>{showCreateForm ? 'Hide Form' : 'Create Account'}</span>
                     </button>
                   </div>
@@ -1682,28 +2110,28 @@ const Layout = ({ children }) => {
                   <div className={showCreateForm ? "grid grid-cols-1 lg:grid-cols-3 gap-6" : "block"}>
                     {/* Account Creation/Editing Form */}
                     {showCreateForm && (
-                      <div className="lg:col-span-1 bg-slate-950/20 p-5 border border-slate-850 rounded-xl space-y-4 h-fit">
-                        <h3 className="text-sm font-bold text-white border-b border-slate-800 pb-2">
+                      <div className="lg:col-span-1 bg-[#faf6ee] p-4 border-2 border-[#dccbb5] rounded-xl space-y-3 h-fit">
+                        <h3 className="text-sm font-black text-[#1a1208] border-b border-[#dccbb5] pb-2">
                           {editingAccId ? 'Edit Ledger Account' : 'Create Custom Account'}
                         </h3>
                         {editingAccId ? (
-                          <form onSubmit={handleUpdateAccount} className="space-y-4 text-xs">
+                          <form onSubmit={handleUpdateAccount} className="space-y-3 text-xs">
                             <div>
-                              <label className="block text-slate-400 mb-1">Account Name</label>
+                              <label className="block text-[#1a1208] font-black mb-1">Account Name</label>
                               <input
                                 type="text"
                                 required
                                 value={editAccForm.name}
                                 onChange={(e) => setEditAccForm({ ...editAccForm, name: e.target.value })}
-                                className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-lg text-slate-100 focus:outline-none"
+                                className="w-full px-3 py-2 bg-white border-2 border-[#dccbb5] rounded-lg text-[#1a1208] font-black focus:outline-none focus:border-[#875522]"
                               />
                             </div>
                             <div>
-                              <label className="block text-slate-400 mb-1">Accounting Group</label>
+                              <label className="block text-[#1a1208] font-black mb-1">Accounting Group</label>
                               <select
                                 value={editAccForm.group}
                                 onChange={(e) => setEditAccForm({ ...editAccForm, group: e.target.value })}
-                                className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-lg text-slate-300 focus:outline-none"
+                                className="w-full px-3 py-2 bg-white border-2 border-[#dccbb5] rounded-lg text-[#1a1208] font-black focus:outline-none focus:border-[#875522]"
                               >
                                 <option value="cash">Cash</option>
                                 <option value="bank">Bank</option>
@@ -1714,55 +2142,55 @@ const Layout = ({ children }) => {
                             </div>
                             {editAccForm.group === 'custom' && (
                               <div>
-                                <label className="block text-slate-400 mb-1">Custom Group Name</label>
+                                <label className="block text-[#1a1208] font-black mb-1">Custom Group Name</label>
                                 <input
                                   type="text"
                                   required
                                   value={editAccForm.customGroup}
                                   onChange={(e) => setEditAccForm({ ...editAccForm, customGroup: e.target.value })}
                                   placeholder="e.g. expenses"
-                                  className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-lg text-slate-100 focus:outline-none"
+                                  className="w-full px-3 py-2 bg-white border-2 border-[#dccbb5] rounded-lg text-[#1a1208] font-black focus:outline-none focus:border-[#875522]"
                                 />
                               </div>
                             )}
                             <div>
-                              <label className="block text-slate-400 mb-1">Opening Balance (₹)</label>
+                              <label className="block text-[#1a1208] font-black mb-1">Opening Balance (₹)</label>
                               <input
                                 type="number"
                                 required
                                 value={editAccForm.openingBalance}
                                 onChange={(e) => setEditAccForm({ ...editAccForm, openingBalance: Number(e.target.value) })}
-                                className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-lg text-slate-100 focus:outline-none font-mono"
+                                className="w-full px-3 py-2 bg-white border-2 border-[#dccbb5] rounded-lg text-[#1a1208] font-black font-mono focus:outline-none focus:border-[#875522]"
                               />
                             </div>
                             <div className="flex space-x-2 pt-2">
-                              <button type="submit" className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg font-semibold">
+                              <button type="submit" className="flex-1 py-2 bg-[#875522] hover:bg-[#724619] text-white rounded-lg font-black">
                                 Update
                               </button>
-                              <button type="button" onClick={() => { setEditingAccId(null); setShowCreateForm(false); }} className="flex-1 py-2 bg-slate-800 hover:bg-slate-750 text-slate-300 rounded-lg">
+                              <button type="button" onClick={() => { setEditingAccId(null); setShowCreateForm(false); }} className="flex-1 py-2 bg-[#e5d8c3] hover:bg-[#d5c7b3] text-[#1a1208] rounded-lg font-black">
                                 Cancel
                               </button>
                             </div>
                           </form>
                         ) : (
-                          <form onSubmit={handleCreateAccount} className="space-y-4 text-xs">
+                          <form onSubmit={handleCreateAccount} className="space-y-3 text-xs">
                             <div>
-                              <label className="block text-slate-400 mb-1">Account Name</label>
+                              <label className="block text-[#1a1208] font-black mb-1">Account Name</label>
                               <input
                                 type="text"
                                 required
                                 placeholder="e.g. HDFC Current A/C"
                                 value={newAccForm.name}
                                 onChange={(e) => setNewAccForm({ ...newAccForm, name: e.target.value })}
-                                className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-lg text-slate-100 placeholder-slate-600 focus:outline-none"
+                                className="w-full px-3 py-2 bg-white border-2 border-[#dccbb5] rounded-lg text-[#1a1208] font-black placeholder-[#8c7b68] focus:outline-none focus:border-[#875522]"
                               />
                             </div>
                             <div>
-                              <label className="block text-slate-400 mb-1">Accounting Group</label>
+                              <label className="block text-[#1a1208] font-black mb-1">Accounting Group</label>
                               <select
                                 value={newAccForm.group}
                                 onChange={(e) => setNewAccForm({ ...newAccForm, group: e.target.value })}
-                                className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-lg text-slate-300 focus:outline-none"
+                                className="w-full px-3 py-2 bg-white border-2 border-[#dccbb5] rounded-lg text-[#1a1208] font-black focus:outline-none focus:border-[#875522]"
                               >
                                 <option value="cash">Cash</option>
                                 <option value="bank">Bank</option>
@@ -1773,28 +2201,28 @@ const Layout = ({ children }) => {
                             </div>
                             {newAccForm.group === 'custom' && (
                               <div>
-                                <label className="block text-slate-400 mb-1">Custom Group Name</label>
+                                <label className="block text-[#1a1208] font-black mb-1">Custom Group Name</label>
                                 <input
                                   type="text"
                                   required
                                   value={newAccForm.customGroup}
                                   onChange={(e) => setNewAccForm({ ...newAccForm, customGroup: e.target.value })}
                                   placeholder="e.g. expenses"
-                                  className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-lg text-slate-100 focus:outline-none"
+                                  className="w-full px-3 py-2 bg-white border-2 border-[#dccbb5] rounded-lg text-[#1a1208] font-black focus:outline-none focus:border-[#875522]"
                                 />
                               </div>
                             )}
                             <div>
-                              <label className="block text-slate-400 mb-1">Opening Balance (₹)</label>
+                              <label className="block text-[#1a1208] font-black mb-1">Opening Balance (₹)</label>
                               <input
                                 type="number"
                                 placeholder="0.00"
                                 value={newAccForm.openingBalance || ''}
                                 onChange={(e) => setNewAccForm({ ...newAccForm, openingBalance: Number(e.target.value) })}
-                                className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-lg text-slate-100 focus:outline-none font-mono"
+                                className="w-full px-3 py-2 bg-white border-2 border-[#dccbb5] rounded-lg text-[#1a1208] font-black font-mono focus:outline-none focus:border-[#875522]"
                               />
                             </div>
-                            <button type="submit" className="w-full py-2 bg-primary-600 hover:bg-primary-500 text-white rounded-lg font-semibold flex items-center justify-center space-x-1">
+                            <button type="submit" className="w-full py-2 bg-[#875522] hover:bg-[#724619] text-white rounded-lg font-black flex items-center justify-center space-x-1 shadow-xs">
                               <Plus className="h-4 w-4" />
                               <span>Add Account</span>
                             </button>
@@ -1805,36 +2233,67 @@ const Layout = ({ children }) => {
 
                     {/* Accounts List Table */}
                     <div className={showCreateForm ? "lg:col-span-2" : "w-full"}>
-                      <div className="overflow-x-auto border border-slate-800 rounded-xl">
+                      <div className="overflow-x-auto border-2 border-[#dccbb5] rounded-xl shadow-xs bg-white">
                         <table className="w-full text-left border-collapse">
                           <thead>
-                            <tr className="bg-slate-950/40 border-b border-slate-800 text-[10px] text-slate-455 uppercase font-bold tracking-wider">
-                              <th className="py-3 px-4">Account Name</th>
-                              <th className="py-3 px-4">Group</th>
-                              <th className="py-3 px-4 text-right">Opening Bal</th>
-                              <th className="py-3 px-4 text-right">Additions (DD)</th>
-                              <th className="py-3 px-4 text-right">Deductions</th>
-                              <th className="py-3 px-4 text-right">Closing Bal</th>
-                              <th className="py-3 px-4 text-center">Actions</th>
+                            <tr className="bg-[#ebe1d1] border-b-2 border-[#dccbb5] text-xs text-[#1a1208] uppercase font-black tracking-wider">
+                              <th className="py-2.5 px-4 text-[#1a1208] font-black">Account Name</th>
+                              <th className="py-2.5 px-4 text-[#1a1208] font-black">Group</th>
+                              <th className="py-2.5 px-4 text-right text-[#1a1208] font-black">Opening Bal</th>
+                              <th className="py-2.5 px-4 text-right text-[#1a1208] font-black">Additions (Inflows)</th>
+                              <th className="py-2.5 px-4 text-right text-[#b71c1c] font-black">Deductions (Outflows)</th>
+                              <th className="py-2.5 px-4 text-right text-[#1a1208] font-black">Closing Balance</th>
+                              <th className="py-2.5 px-4 text-center text-[#1a1208] font-black">Actions</th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-slate-850 text-xs">
+                          <tbody className="divide-y divide-[#dccbb5] text-xs">
                             {ledgers.length === 0 ? (
                               <tr>
-                                <td colSpan="7" className="py-4 text-center text-slate-500 italic">No ledger accounts registered.</td>
+                                <td colSpan="7" className="py-8 text-center text-[#6e5e4d] font-bold italic">No ledger accounts registered.</td>
                               </tr>
                             ) : (
                               ledgers.map(acc => (
-                                <tr key={acc._id} className="hover:bg-slate-950/10">
-                                  <td className="py-3 px-4 font-semibold text-slate-200">{acc.name}</td>
-                                  <td className="py-3 px-4 uppercase text-[10px] font-mono text-slate-400">{acc.group}</td>
-                                  <td className="py-3 px-4 text-right font-mono">₹{acc.openingBalance.toFixed(2)}</td>
-                                  <td className="py-3 px-4 text-right font-mono text-emerald-400">+₹{acc.totalAdd.toFixed(2)}</td>
-                                  <td className="py-3 px-4 text-right font-mono text-rose-455">-₹{acc.totalDeduct.toFixed(2)}</td>
-                                  <td className="py-3 px-4 text-right font-mono font-bold text-amber-500">₹{acc.closingBalance.toFixed(2)}</td>
-                                  <td className="py-3 px-4 text-center">
-                                    <div className="flex justify-center space-x-2">
+                                <tr 
+                                  key={acc._id} 
+                                  onClick={() => {
+                                    setSelectedLedgerId(acc._id);
+                                    setLedgerSubTab('details');
+                                    fetchLedgerTx(acc._id, detailFromDate, detailToDate, detailFilterPeriod);
+                                  }}
+                                  className="hover:bg-[#faf6ee] cursor-pointer transition-all text-[#1a1208]"
+                                >
+                                  <td className="py-2.5 px-4 font-black text-[#1a1208] flex items-center space-x-2">
+                                    <span>{acc.name}</span>
+                                    {acc.name === 'Cash' && (
+                                      <span className="px-2 py-0.5 bg-[#f5ede0] border border-[#dccbb5] text-[#1a1208] text-[10px] font-black rounded">
+                                        MAIN VAULT
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td className="py-2.5 px-4 uppercase text-xs font-black text-[#524434]">{acc.group}</td>
+                                  <td className="py-2.5 px-4 text-right font-mono font-black text-[#1a1208]">₹{formatIndianCurrency(acc.openingBalance || 0)}</td>
+                                  <td className="py-2.5 px-4 text-right font-mono font-black text-[#1a1208]">+₹{formatIndianCurrency(acc.totalAdd || 0)}</td>
+                                  <td className="py-2.5 px-4 text-right font-mono font-black text-[#b71c1c]">-₹{formatIndianCurrency(acc.totalDeduct || 0)}</td>
+                                  <td className="py-2.5 px-4 text-right font-mono font-black text-sm">
+                                    <span className="bg-[#fff8e1] text-[#1a1208] px-2 py-0.5 rounded border border-[#1a1208] font-black">
+                                      ₹{formatIndianCurrency(acc.closingBalance || 0)}
+                                    </span>
+                                  </td>
+                                  <td className="py-2.5 px-4 text-center" onClick={(e) => e.stopPropagation()}>
+                                    <div className="flex justify-center items-center space-x-1.5">
                                       <button
+                                        type="button"
+                                        onClick={() => {
+                                          setSelectedLedgerId(acc._id);
+                                          setLedgerSubTab('details');
+                                          fetchLedgerTx(acc._id, detailFromDate, detailToDate, detailFilterPeriod);
+                                        }}
+                                        className="px-3 py-1 bg-[#875522] hover:bg-[#724619] text-white rounded text-xs font-black shadow-xs cursor-pointer"
+                                      >
+                                        Statement →
+                                      </button>
+                                      <button
+                                        type="button"
                                         onClick={() => {
                                           setEditingAccId(acc._id);
                                           setEditAccForm({
@@ -1843,16 +2302,18 @@ const Layout = ({ children }) => {
                                             customGroup: ['cash', 'bank', 'crediter', 'debiter'].includes(acc.group) ? '' : acc.group,
                                             openingBalance: acc.openingBalance
                                           });
-                                          setShowCreateForm(true); // Open form for editing!
+                                          setShowCreateForm(true);
                                         }}
-                                        className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded text-[10px] font-semibold"
+                                        className="px-2.5 py-1 bg-white hover:bg-[#faf6ee] text-[#1a1208] border border-[#dccbb5] rounded text-xs font-black shadow-xs cursor-pointer"
                                       >
                                         Edit
                                       </button>
                                       {acc.name !== 'Cash' && !acc.bankId && (
                                         <button
+                                          type="button"
                                           onClick={() => handleDeleteAccount(acc._id)}
-                                          className="p-1 text-rose-500 hover:text-rose-400"
+                                          className="p-1 text-rose-600 hover:text-rose-800 cursor-pointer"
+                                          title="Delete Account"
                                         >
                                           <Trash2 className="h-4 w-4" />
                                         </button>
@@ -1872,98 +2333,225 @@ const Layout = ({ children }) => {
 
               {/* TAB 2: DETAILED STATEMENT VIEW */}
               {ledgerSubTab === 'details' && (
-                <div className="space-y-6">
-                  {/* Account Selector & Summary */}
-                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-slate-950/20 p-4 border border-slate-850 rounded-xl text-xs">
+                <div className="space-y-2">
+                  {/* Row 1: Left: Back Button + Account Selector. Right: Summary Balances & Action Buttons */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-2 rounded-xl border-2 border-[#dccbb5] shadow-xs">
+                    {/* Left: Back & Account Selector */}
                     <div className="flex items-center space-x-2">
-                      <span className="font-semibold text-slate-400">Select Account:</span>
-                      <select
-                        value={selectedLedgerId}
-                        onChange={(e) => setSelectedLedgerId(e.target.value)}
-                        className="px-3 py-1.5 bg-slate-900 border border-slate-800 rounded-lg text-slate-200 focus:outline-none"
+                      <button
+                        type="button"
+                        onClick={() => setLedgerSubTab('list')}
+                        className="px-2.5 py-1 bg-[#2b1b0e] hover:bg-black text-white text-[11px] font-black rounded-lg transition-all flex items-center space-x-1.5 shadow-sm cursor-pointer"
                       >
-                        {ledgers.map(l => (
-                          <option key={l._id} value={l._id}>{l.name} ({l.group.toUpperCase()})</option>
-                        ))}
-                      </select>
+                        <ArrowLeft className="h-3.5 w-3.5 text-white" />
+                        <span>Back (ESC)</span>
+                      </button>
+                      <div className="flex items-center space-x-1">
+                        <span className="font-black text-[#1a1208] text-[11px]">A/C:</span>
+                        <select
+                          value={selectedLedgerId}
+                          onChange={(e) => {
+                            setSelectedLedgerId(e.target.value);
+                            fetchLedgerTx(e.target.value, detailFromDate, detailToDate, detailFilterPeriod);
+                          }}
+                          className="px-2 py-1 bg-white border-2 border-[#dccbb5] rounded-lg text-[#1a1208] text-[11px] font-black focus:outline-none focus:border-[#875522] shadow-xs cursor-pointer"
+                        >
+                          {ledgers.map(l => (
+                            <option key={l._id} value={l._id} className="text-[#1a1208] font-bold">
+                              {l.name} ({l.group.toUpperCase()})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
                     </div>
 
-                    {/* Account Balance Summary cards */}
+                    {/* Right: Summary Balances & Actions */}
                     {(() => {
-                      const acc = ledgers.find(l => l._id === selectedLedgerId);
-                      if (!acc) return null;
+                      const acc = ledgers.find(l => l._id === selectedLedgerId) || {};
+                      const opening = statementSummary.openingBalance !== undefined ? statementSummary.openingBalance : (acc.openingBalance || 0);
+                      const totalAdd = statementSummary.totalAdd !== undefined ? statementSummary.totalAdd : (acc.totalAdd || 0);
+                      const totalDeduct = statementSummary.totalDeduct !== undefined ? statementSummary.totalDeduct : (acc.totalDeduct || 0);
+                      const closing = statementSummary.closingBalance !== undefined ? statementSummary.closingBalance : (acc.closingBalance || (opening + totalAdd - totalDeduct));
+
                       return (
-                        <div className="flex flex-wrap gap-4 text-xs font-mono">
-                          <div className="bg-slate-900/60 px-3 py-1.5 rounded-lg border border-slate-800">
-                            <span className="text-slate-455 block text-[10px] uppercase font-sans">Opening</span>
-                            <span className="text-slate-200">₹{acc.openingBalance.toFixed(2)}</span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {/* Opening Balance */}
+                          <div className="bg-[#fbf9f4] px-2 py-0.5 rounded-lg border border-[#dccbb5] shadow-xs">
+                            <span className="text-[#6e5e4d] block text-[8px] uppercase font-black tracking-wider">Opening Bal</span>
+                            <span className="text-[#1a1208] font-black font-mono text-[11.5px]">₹{formatIndianCurrency(opening)}</span>
                           </div>
-                          <div className="bg-slate-900/60 px-3 py-1.5 rounded-lg border border-slate-800">
-                            <span className="text-emerald-500/80 block text-[10px] uppercase font-sans">Total Add (DD)</span>
-                            <span className="text-emerald-400">+₹{acc.totalAdd.toFixed(2)}</span>
+
+                          {/* Total Inflow */}
+                          <div className="bg-[#f5ede0] px-2 py-0.5 rounded-lg border border-[#dccbb5] shadow-xs">
+                            <span className="text-[#1a1208] block text-[8px] uppercase font-black tracking-wider">Inflow (+)</span>
+                            <span className="text-[#1a1208] font-black font-mono text-[11.5px]">+₹{formatIndianCurrency(totalAdd)}</span>
                           </div>
-                          <div className="bg-slate-900/60 px-3 py-1.5 rounded-lg border border-slate-800">
-                            <span className="text-rose-500/80 block text-[10px] uppercase font-sans">Total Deduct</span>
-                            <span className="text-rose-455">-₹{acc.totalDeduct.toFixed(2)}</span>
+
+                          {/* Total Outflow */}
+                          <div className="bg-[#fdf2f2] px-2 py-0.5 rounded-lg border border-[#ef9a9a] shadow-xs">
+                            <span className="text-[#b71c1c] block text-[8px] uppercase font-black tracking-wider">Outflow (-)</span>
+                            <span className="text-[#b71c1c] font-black font-mono text-[11.5px]">-₹{formatIndianCurrency(totalDeduct)}</span>
                           </div>
-                          <div className="bg-slate-900/60 px-3 py-1.5 rounded-lg border border-slate-800">
-                            <span className="text-amber-500 block text-[10px] uppercase font-sans">Closing Balance</span>
-                            <span className="text-amber-400 font-bold">₹{acc.closingBalance.toFixed(2)}</span>
+
+                          {/* Closing Balance */}
+                          <div className="bg-[#fff8e1] px-2.5 py-0.5 rounded-lg border-2 border-[#1a1208] shadow-sm">
+                            <span className="text-[#78350f] block text-[8px] uppercase font-black tracking-wider">Closing Bal</span>
+                            <span className="text-[#1a1208] font-black font-mono text-xs">₹{formatIndianCurrency(closing)}</span>
                           </div>
-                          <button
-                            type="button"
-                            onClick={handlePrintLedger}
-                            onMouseEnter={() => setIsPrintLedgerHovered(true)}
-                            onMouseLeave={() => setIsPrintLedgerHovered(false)}
-                            style={{
-                              backgroundColor: isPrintLedgerHovered ? '#1e293b' : '#000000',
-                              color: '#ffffff',
-                              borderColor: isPrintLedgerHovered ? '#475569' : '#000000'
-                            }}
-                            className="px-4 py-2 rounded-xl border flex items-center space-x-2 font-sans font-bold text-xs shadow-md transition-all cursor-pointer select-none"
-                          >
-                            <Printer className="h-4 w-4" style={{ color: '#ffffff' }} />
-                            <span style={{ color: '#ffffff', fontWeight: 700 }}>Print Ledger</span>
-                          </button>
+
+                          {/* Actions */}
+                          <div className="flex items-center space-x-1 ml-0.5">
+                            <button
+                              type="button"
+                              onClick={handlePrintLedger}
+                              className="px-2.5 py-1 bg-white hover:bg-[#f5ede0] border-2 border-[#dccbb5] text-[#1a1208] rounded-lg flex items-center space-x-1 font-black text-[11px] shadow-xs transition-all cursor-pointer"
+                            >
+                              <Printer className="h-3 w-3 text-[#1a1208]" />
+                              <span className="text-[#1a1208]">Print</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setShowTxForm(!showTxForm)}
+                              className="px-2.5 py-1 bg-[#875522] hover:bg-[#724619] text-white text-[11px] font-black rounded-lg transition-colors flex items-center space-x-1 shadow-xs cursor-pointer"
+                            >
+                              {showTxForm ? <X className="h-3 w-3" /> : <Plus className="h-3 w-3" />}
+                              <span>{showTxForm ? 'Hide' : '+ Post'}</span>
+                            </button>
+                          </div>
                         </div>
                       );
                     })()}
                   </div>
 
-                  <div className="flex justify-between items-center bg-slate-950/20 p-4 border border-slate-850 rounded-xl">
-                    <h3 className="text-sm font-bold text-white">Statement of Account</h3>
-                    <button
-                      onClick={() => setShowTxForm(!showTxForm)}
-                      className="px-3 py-1.5 bg-primary-600 hover:bg-primary-500 text-white text-xs font-semibold rounded-lg transition-colors flex items-center space-x-1"
-                    >
-                      {showTxForm ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
-                      <span>{showTxForm ? 'Hide Form' : 'Post Transaction'}</span>
-                    </button>
+                  {/* Row 2: Period Filter Bar */}
+                  <div className="flex items-center justify-between flex-wrap gap-1.5 bg-white p-2 rounded-xl border-2 border-[#dccbb5] shadow-xs">
+                    <div className="flex items-center space-x-1.5">
+                      <span className="text-[#1a1208] font-black text-[10.5px] uppercase tracking-wider">Period:</span>
+                      <button
+                        type="button"
+                        onClick={() => handleDetailPeriodChange('fy')}
+                        className={`px-2.5 py-0.5 rounded font-black text-[10.5px] transition cursor-pointer ${
+                          detailFilterPeriod === 'fy'
+                            ? 'bg-[#875522] text-white shadow-sm'
+                            : 'bg-white text-[#1a1208] border border-[#dccbb5] hover:bg-[#f5ede0]'
+                        }`}
+                      >
+                        This FY (2026-27)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDetailPeriodChange('month')}
+                        className={`px-2.5 py-0.5 rounded font-black text-[10.5px] transition cursor-pointer ${
+                          detailFilterPeriod === 'month'
+                            ? 'bg-[#875522] text-white shadow-sm'
+                            : 'bg-white text-[#1a1208] border border-[#dccbb5] hover:bg-[#f5ede0]'
+                        }`}
+                      >
+                        This Month
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDetailPeriodChange('today')}
+                        className={`px-2.5 py-0.5 rounded font-black text-[10.5px] transition cursor-pointer ${
+                          detailFilterPeriod === 'today'
+                            ? 'bg-[#875522] text-white shadow-sm'
+                            : 'bg-white text-[#1a1208] border border-[#dccbb5] hover:bg-[#f5ede0]'
+                        }`}
+                      >
+                        Today
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDetailPeriodChange('all')}
+                        className={`px-2.5 py-0.5 rounded font-black text-[10.5px] transition cursor-pointer ${
+                          detailFilterPeriod === 'all'
+                            ? 'bg-[#875522] text-white shadow-sm'
+                            : 'bg-white text-[#1a1208] border border-[#dccbb5] hover:bg-[#f5ede0]'
+                        }`}
+                      >
+                        All Time
+                      </button>
+                    </div>
+
+                    {/* KEYBOARD TYPE-SEARCH INPUT */}
+                    <div className="relative flex-1 min-w-[200px] max-w-sm mx-1">
+                      <Search className="h-3.5 w-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[#1a1208]" />
+                      <input
+                        ref={detailSearchInputRef}
+                        type="text"
+                        value={detailSearchQuery}
+                        onChange={(e) => {
+                          setDetailSearchQuery(e.target.value);
+                          setLedgerTxActiveIndex(0);
+                        }}
+                        placeholder="Type to search Deal #, Party, Details, Amt..."
+                        className="w-full pl-8 pr-7 py-0.5 bg-[#faf6ee] border-2 border-[#dccbb5] rounded-lg text-[#1a1208] text-[11px] font-bold placeholder-[#8c7e6d] focus:outline-none focus:border-[#875522] focus:bg-white shadow-xs"
+                      />
+                      {detailSearchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDetailSearchQuery('');
+                            setLedgerTxActiveIndex(0);
+                            detailSearchInputRef.current?.focus();
+                          }}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 text-[#1a1208] hover:text-black font-black text-xs cursor-pointer"
+                          title="Clear Search (ESC)"
+                        >
+                          ✕
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex items-center space-x-1.5 font-mono text-[10.5px]">
+                      <span className="text-[#1a1208] font-black text-[10.5px]">From:</span>
+                      <input
+                        type="date"
+                        value={detailFromDate}
+                        onChange={(e) => {
+                          setDetailFromDate(e.target.value);
+                          setDetailFilterPeriod('custom');
+                          if (selectedLedgerId) fetchLedgerTx(selectedLedgerId, e.target.value, detailToDate, 'custom');
+                        }}
+                        className="bg-white border border-[#dccbb5] px-2 py-0.5 rounded text-[#1a1208] text-[10.5px] font-black focus:outline-none focus:border-[#875522] shadow-xs"
+                      />
+                      <span className="text-[#1a1208] font-black text-[10.5px]">To:</span>
+                      <input
+                        type="date"
+                        value={detailToDate}
+                        onChange={(e) => {
+                          setDetailToDate(e.target.value);
+                          setDetailFilterPeriod('custom');
+                          if (selectedLedgerId) fetchLedgerTx(selectedLedgerId, detailFromDate, e.target.value, 'custom');
+                        }}
+                        className="bg-white border border-[#dccbb5] px-2 py-0.5 rounded text-[#1a1208] text-[10.5px] font-black focus:outline-none focus:border-[#875522] shadow-xs"
+                      />
+                    </div>
                   </div>
 
-                  <div className={showTxForm ? "grid grid-cols-1 lg:grid-cols-3 gap-6" : "block"}>
+                  <div className={showTxForm ? "grid grid-cols-1 lg:grid-cols-3 gap-4" : "block"}>
                     {/* Add manual entry form */}
                     {showTxForm && (
-                      <div className="lg:col-span-1 bg-slate-950/20 p-5 border border-slate-850 rounded-xl space-y-4 h-fit">
-                        <h3 className="text-sm font-bold text-white border-b border-slate-800 pb-2">Add Manual Ledger Transaction</h3>
-                        <form onSubmit={handleCreateTx} className="space-y-4 text-xs">
-                          <div className="grid grid-cols-2 gap-3">
+                      <div className="lg:col-span-1 bg-[#faf6ee] p-3 border-2 border-[#dccbb5] rounded-xl space-y-2.5 h-fit text-[11px]">
+                        <h3 className="text-xs font-black text-[#1a1208] border-b border-[#dccbb5] pb-1.5">Add Manual Transaction</h3>
+                        <form onSubmit={handleCreateTx} className="space-y-2 text-[11px]">
+                          <div className="grid grid-cols-2 gap-2">
                             <div>
-                              <label className="block text-slate-400 mb-1">Date</label>
+                              <label className="block text-[#1a1208] font-black mb-0.5">Date</label>
                               <input
                                 type="date"
                                 required
                                 value={newTxForm.date}
                                 onChange={(e) => setNewTxForm({ ...newTxForm, date: e.target.value })}
-                                className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-lg text-slate-200 focus:outline-none"
+                                className="w-full px-2 py-1 bg-white border border-[#dccbb5] rounded text-[#1a1208] font-black focus:outline-none focus:border-[#875522]"
                               />
                             </div>
                             <div>
-                              <label className="block text-slate-400 mb-1">Type</label>
+                              <label className="block text-[#1a1208] font-black mb-0.5">Type</label>
                               <select
                                 value={newTxForm.type}
                                 onChange={(e) => setNewTxForm({ ...newTxForm, type: e.target.value })}
-                                className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-lg text-slate-300 focus:outline-none"
+                                className="w-full px-2 py-1 bg-white border border-[#dccbb5] rounded text-[#1a1208] font-black focus:outline-none focus:border-[#875522]"
                               >
                                 <option value="add">Deposit / DD (+)</option>
                                 <option value="deduct">Payment / Deduct (-)</option>
@@ -1971,105 +2559,185 @@ const Layout = ({ children }) => {
                             </div>
                           </div>
                           <div>
-                            <label className="block text-slate-400 mb-1">Amount (₹) *</label>
+                            <label className="block text-[#1a1208] font-black mb-0.5">Amount (₹) *</label>
                             <input
                               type="number"
                               required
                               placeholder="0.00"
                               value={newTxForm.amount}
                               onChange={(e) => setNewTxForm({ ...newTxForm, amount: Number(e.target.value) })}
-                              className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-lg text-slate-100 focus:outline-none font-mono"
+                              className="w-full px-2 py-1 bg-white border border-[#dccbb5] rounded text-[#1a1208] font-black font-mono focus:outline-none focus:border-[#875522]"
                             />
                           </div>
                           <div>
-                            <label className="block text-slate-400 mb-1">Remarks / Narrative</label>
+                            <label className="block text-[#1a1208] font-black mb-0.5">Remarks / Narrative</label>
                             <textarea
                               rows="2"
                               placeholder="Transaction notes"
                               value={newTxForm.remarks}
                               onChange={(e) => setNewTxForm({ ...newTxForm, remarks: e.target.value })}
-                              className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-lg text-slate-200 focus:outline-none"
+                              className="w-full px-2 py-1 bg-white border border-[#dccbb5] rounded text-[#1a1208] font-black focus:outline-none focus:border-[#875522]"
                             />
                           </div>
                           <button
                             type="submit"
-                            className="w-full py-2 bg-primary-600 hover:bg-primary-500 text-white font-bold rounded-lg transition-colors flex items-center justify-center space-x-1"
+                            className="w-full py-1.5 bg-[#875522] hover:bg-[#724619] text-white font-black rounded transition-colors flex items-center justify-center space-x-1 shadow-xs cursor-pointer"
                           >
-                            <Plus className="h-4 w-4" />
+                            <Plus className="h-3.5 w-3.5" />
                             <span>Save Transaction</span>
                           </button>
                         </form>
                       </div>
                     )}
 
-                    {/* Transaction History log */}
-                    <div className={showTxForm ? "lg:col-span-2 overflow-x-auto" : "overflow-x-auto"}>
-                      <div className="border border-slate-850 rounded-xl overflow-hidden bg-slate-950/20">
-                        <table className="w-full text-left border-collapse">
-                          <thead>
-                            <tr className="bg-slate-900/60 text-slate-455 text-[10px] uppercase font-sans border-b border-slate-800 tracking-wider">
-                              <th className="py-2.5 px-4">Date</th>
-                              <th className="py-2.5 px-4">Type</th>
-                              <th className="py-2.5 px-4">Source</th>
-                              <th className="py-2.5 px-4">Remarks</th>
-                              <th className="py-2.5 px-4 text-right">Amount</th>
-                              <th className="py-2.5 px-4 text-center">Action</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-850 text-xs font-mono">
-                            {(!ledgerTransactions || ledgerTransactions.length === 0) ? (
+                    {/* Transaction Statement Table */}
+                    <div className={showTxForm ? "lg:col-span-2 w-full" : "w-full"}>
+                      <div className="border-2 border-[#dccbb5] rounded-xl overflow-hidden bg-white shadow-xs">
+                        <div className="overflow-y-auto max-h-[58vh]">
+                          <table className="w-full text-left border-collapse table-auto">
+                            <thead className="sticky top-0 z-10 bg-[#ebe1d1] border-b-2 border-[#dccbb5] text-[10px] text-[#1a1208] font-black uppercase tracking-wider">
                               <tr>
-                                <td colSpan="6" className="py-4 text-center text-slate-500 italic font-sans">No transactions recorded.</td>
+                                <th className="py-2 px-1.5 text-center w-7 text-[#1a1208] font-black">#</th>
+                                <th className="py-2 px-2 text-[#1a1208] font-black whitespace-nowrap">Date</th>
+                                <th className="py-2 px-2 text-[#1a1208] font-black whitespace-nowrap">Ref / Deal</th>
+                                <th className="py-2 px-2 text-[#1a1208] font-black">Party / Customer</th>
+                                <th className="py-2 px-2 text-[#1a1208] font-black">Particulars / Details</th>
+                                <th className="py-2 px-1 text-center text-[#1a1208] font-black">Type</th>
+                                <th className="py-2 px-2 text-right text-[#1a1208] font-black whitespace-nowrap">Inflow (Dr +)</th>
+                                <th className="py-2 px-2 text-right text-[#b71c1c] font-black whitespace-nowrap">Outflow (Cr -)</th>
+                                <th className="py-2 px-2 text-right text-[#1a1208] font-black whitespace-nowrap">Balance</th>
+                                <th className="py-2 px-1 text-center text-[#1a1208] font-black w-7">Act</th>
                               </tr>
-                            ) : (
-                              (ledgerTransactions || []).map((t, idx) => {
-                                const isActive = ledgerTxActiveIndex === idx;
-                                return (
-                                  <tr
-                                    key={t._id}
-                                    ref={(el) => {
-                                      if (isActive && el) {
-                                        el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-                                      }
-                                    }}
-                                    onClick={() => {
-                                      setShowLedgerModal(false);
-                                      const refType = (t.refType || '').toLowerCase();
-                                      if (refType === 'deal' || refType === 'sale') {
-                                        navigate('/deal-master', { state: { dealNo: t.refId || t.no } });
-                                      } else if (refType === 'transaction' || refType === 'receipt' || refType === 'rcpt') {
-                                        navigate('/transaction', { state: { transactionNo: t.refId || t.no } });
-                                      }
-                                    }}
-                                    onMouseEnter={() => setLedgerTxActiveIndex(idx)}
-                                    className={`cursor-pointer transition-all ${
-                                      isActive
-                                        ? 'bg-emerald-600 text-white font-extrabold shadow-md'
-                                        : 'hover:bg-slate-955/20 text-slate-300'
-                                    }`}
-                                  >
-                                    <td className={`py-2 px-4 ${isActive ? 'text-white font-bold' : ''}`}>{new Date(t.date).toLocaleDateString()}</td>
-                                    <td className={`py-2 px-4 font-bold ${isActive ? 'text-white' : t.type === 'add' ? 'text-emerald-400' : 'text-rose-455'}`}>
-                                      {t.type === 'add' ? 'ADD' : 'DEDUCT'}
+                            </thead>
+                            <tbody className="divide-y divide-[#dccbb5] text-[11px]">
+                              {(!filteredLedgerTransactions || filteredLedgerTransactions.length === 0) ? (
+                                <tr>
+                                  <td colSpan="10" className="py-8 text-center text-[#6e5e4d] font-bold italic text-xs">
+                                    {detailSearchQuery ? `No transactions found matching "${detailSearchQuery}". Press ESC to clear search.` : 'No transactions recorded for this period.'}
+                                  </td>
+                                </tr>
+                              ) : (
+                                filteredLedgerTransactions.map((t, idx) => {
+                                  const isActive = ledgerTxActiveIndex === idx;
+                                  const isAdd = t.type === 'add';
+                                  return (
+                                    <tr
+                                      key={t._id}
+                                      ref={(el) => {
+                                        if (isActive && el) {
+                                          el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+                                        }
+                                      }}
+                                      onClick={() => openLedgerModalTx(t)}
+                                      onMouseEnter={() => setLedgerTxActiveIndex(idx)}
+                                      className={`cursor-pointer transition-all ${
+                                        isActive
+                                          ? 'bg-[#fff3cd] font-bold text-[#1a1208] border-l-4 border-l-[#1a1208] shadow-xs'
+                                          : 'hover:bg-[#faf6ee] text-[#1a1208]'
+                                      }`}
+                                    >
+                                      <td className="py-1.5 px-1 text-center text-[#524434] font-mono font-black text-[10px]">{idx + 1}</td>
+                                      <td className="py-1.5 px-2 font-mono text-[#1a1208] font-black whitespace-nowrap text-[10.5px]">{new Date(t.date).toLocaleDateString()}</td>
+                                      <td className="py-1.5 px-2 whitespace-nowrap">
+                                        {t.refNo ? (
+                                          <span className="font-mono font-black text-[#78350f] bg-[#fff8e1] px-1.5 py-0.5 rounded border border-[#1a1208] text-[9.5px]">
+                                            {t.refNo}
+                                          </span>
+                                        ) : (
+                                          <span className="text-[#8c7b68] font-mono text-[10px]">-</span>
+                                        )}
+                                      </td>
+                                      <td className="py-1.5 px-2 max-w-[125px] truncate">
+                                        <div className="font-black text-[#1a1208] text-[10.5px] truncate">{t.partyName || '-'}</div>
+                                        {t.partyStation && <div className="text-[9px] text-[#6e5e4d] font-bold truncate">{t.partyStation}</div>}
+                                      </td>
+                                      <td className="py-1.5 px-2 max-w-[210px] truncate text-[#1a1208] font-medium text-[10.5px]" title={t.particulars || t.remarks}>
+                                        {t.particulars || t.remarks || '-'}
+                                      </td>
+                                      <td className="py-1.5 px-1 text-center whitespace-nowrap">
+                                        <span className={`inline-block px-1.5 py-0.5 rounded text-[8.5px] font-black uppercase tracking-wider ${
+                                          t.voucherType === 'PLEDGE LOAN' ? 'bg-[#fee2e2] text-[#991b1b] border border-[#fca5a5]' :
+                                          t.voucherType === 'SETTLEMENT' ? 'bg-[#f5ede0] text-[#1a1208] border border-[#dccbb5]' :
+                                          t.voucherType === 'REPAYMENT' ? 'bg-[#dbeafe] text-[#1e40af] border border-[#93c5fd]' :
+                                          isAdd ? 'bg-[#f5ede0] text-[#1a1208] border border-[#dccbb5]' : 'bg-[#fee2e2] text-[#991b1b] border border-[#fca5a5]'
+                                        }`}>
+                                          {t.voucherType || (isAdd ? 'RECEIPT' : 'PAYMENT')}
+                                        </span>
+                                      </td>
+                                      <td className="py-1.5 px-2 text-right font-mono font-black text-[#1a1208] text-[11px] whitespace-nowrap">
+                                        {isAdd ? `+₹${formatIndianCurrency(t.amount)}` : '-'}
+                                      </td>
+                                      <td className="py-1.5 px-2 text-right font-mono font-black text-[#b71c1c] text-[11px] whitespace-nowrap">
+                                        {!isAdd ? `-₹${formatIndianCurrency(t.amount)}` : '-'}
+                                      </td>
+                                      <td className="py-1.5 px-2 text-right font-mono font-black text-[#1a1208] text-[11px] whitespace-nowrap">
+                                        ₹{formatIndianCurrency(t.runningBalance !== undefined ? t.runningBalance : 0)}
+                                      </td>
+                                      <td className="py-1.5 px-1 text-center whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                                        {t.refType === 'deal' || t.refType === 'transaction' ? (
+                                          <button 
+                                            type="button"
+                                            onClick={() => openLedgerModalTx(t)} 
+                                            className="p-1 text-[#875522] hover:text-black rounded hover:bg-[#ebe1d1] transition-colors cursor-pointer"
+                                            title="Edit Voucher / Deal"
+                                          >
+                                            <Edit3 className="h-3.5 w-3.5" />
+                                          </button>
+                                        ) : (
+                                          <div className="flex items-center justify-center space-x-1">
+                                            <button 
+                                              type="button"
+                                              onClick={() => handleOpenEditVoucher(t)} 
+                                              className="p-1 text-[#875522] hover:text-black rounded hover:bg-[#ebe1d1] transition-colors cursor-pointer" 
+                                              title="Edit Receipt / Voucher"
+                                            >
+                                              <Edit3 className="h-3.5 w-3.5" />
+                                            </button>
+                                            <button 
+                                              type="button"
+                                              onClick={() => handleDeleteTx(t)} 
+                                              className="p-1 text-rose-600 hover:text-rose-800 rounded hover:bg-rose-50 transition-colors cursor-pointer" 
+                                              title="Delete Receipt / Voucher"
+                                            >
+                                              <Trash2 className="h-3.5 w-3.5" />
+                                            </button>
+                                          </div>
+                                        )}
+                                      </td>
+                                    </tr>
+                                  );
+                                })
+                              )}
+                            </tbody>
+                            {ledgerTransactions && ledgerTransactions.length > 0 && (() => {
+                              const acc = ledgers.find(l => l._id === selectedLedgerId) || {};
+                              const totalAdd = statementSummary.totalAdd !== undefined ? statementSummary.totalAdd : (acc.totalAdd || 0);
+                              const totalDeduct = statementSummary.totalDeduct !== undefined ? statementSummary.totalDeduct : (acc.totalDeduct || 0);
+                              const closing = statementSummary.closingBalance !== undefined ? statementSummary.closingBalance : (acc.closingBalance || 0);
+                              return (
+                                <tfoot className="sticky bottom-0 z-10 bg-[#ebe1d1] border-t-2 border-[#dccbb5] font-mono text-[10.5px]">
+                                  <tr>
+                                    <td colSpan="6" className="py-2 px-2 font-sans font-black uppercase tracking-wider text-[#1a1208] text-right text-[10px]">
+                                      TOTALS / CLOSING BALANCE:
                                     </td>
-                                    <td className={`py-2 px-4 text-[10px] ${isActive ? 'text-white/90' : 'text-slate-400'}`}>{t.refType.toUpperCase()}</td>
-                                    <td className={`py-2 px-4 font-sans max-w-[200px] truncate ${isActive ? 'text-white font-bold' : 'text-slate-350'}`} title={t.remarks}>{t.remarks}</td>
-                                    <td className={`py-2 px-4 text-right font-bold ${isActive ? 'text-white' : ''}`}>₹{t.amount.toFixed(2)}</td>
-                                    <td className="py-2 px-4 text-center">
-                                      {t.refType === 'manual' ? (
-                                        <button onClick={(e) => { e.stopPropagation(); handleDeleteTx(t._id); }} className={`${isActive ? 'text-white' : 'text-rose-500'} hover:text-rose-300 p-0.5`}>
-                                          <Trash2 className="h-4 w-4" />
-                                        </button>
-                                      ) : (
-                                        <span className={`text-[9px] font-sans italic ${isActive ? 'text-white/80' : 'text-slate-600'}`}>Auto</span>
-                                      )}
+                                    <td className="py-2 px-2 text-right text-[#1a1208] font-black text-[11px] whitespace-nowrap">
+                                      +₹{formatIndianCurrency(totalAdd)}
                                     </td>
+                                    <td className="py-2 px-2 text-right text-[#b71c1c] font-black text-[11px] whitespace-nowrap">
+                                      -₹{formatIndianCurrency(totalDeduct)}
+                                    </td>
+                                    <td className="py-2 px-2 text-right whitespace-nowrap">
+                                      <span className="bg-[#fff8e1] text-[#1a1208] px-2 py-0.5 rounded border-2 border-[#1a1208] font-black text-[11px]">
+                                        ₹{formatIndianCurrency(closing)}
+                                      </span>
+                                    </td>
+                                    <td></td>
                                   </tr>
-                                );
-                              })
-                            )}
-                          </tbody>
-                        </table>
+                                </tfoot>
+                              );
+                            })()}
+                          </table>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -2078,10 +2746,154 @@ const Layout = ({ children }) => {
             </div>
 
             {/* Modal Footer hint */}
-            <div className="px-6 py-3 border-t border-slate-800 bg-slate-950/40 text-center text-[10px] text-slate-550 flex justify-between items-center">
-              <span>Press <kbd className="bg-slate-800 text-slate-300 px-1.5 py-0.5 rounded font-bold font-mono">Ctrl + L</kbd> at any time to toggle this ledger board.</span>
-              <span>Jeweller Mortgage Ledger v1.0</span>
+            <div className="px-6 py-2 border-t-2 border-[#dccbb5] bg-[#f5ede0] text-center text-xs text-[#1a1208] font-bold flex justify-between items-center">
+              <span>Press <kbd className="bg-[#2b1b0e] text-white px-2 py-0.5 rounded font-black font-mono">ESC</kbd> to return / clear search, or type directly from keyboard to filter transactions.</span>
+              <span className="text-[#6e5e4d] font-black">Jeweller Mortgage Ledger v1.0</span>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* EDIT RECEIPT / VOUCHER MODAL */}
+      {showEditVoucherModal && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 font-sans no-print animate-fade-in">
+          <div className="w-full max-w-lg bg-[#faf6ee] border-2 border-[#dccbb5] rounded-2xl shadow-2xl overflow-hidden flex flex-col text-[#1a1208]">
+            {/* Header */}
+            <div className="bg-[#f5ede0] border-b-2 border-[#dccbb5] px-5 py-3.5 flex justify-between items-center">
+              <div className="flex items-center space-x-2">
+                <span className="p-1.5 bg-[#875522] text-white rounded-lg">
+                  <Edit3 className="h-4 w-4" />
+                </span>
+                <div>
+                  <h3 className="text-sm font-black text-[#1a1208] uppercase tracking-wide">
+                    Edit {editVoucherForm.voucherType.toUpperCase()} Voucher
+                  </h3>
+                  <span className="text-[10px] text-[#6e5e4d] font-mono font-bold">
+                    {editVoucherForm.voucherNo}
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowEditVoucherModal(false)}
+                className="p-1 text-[#6e5e4d] hover:text-[#1a1208] rounded-lg hover:bg-[#ebe1d1] transition-colors cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Form */}
+            <form onSubmit={handleSaveEditVoucher} className="p-5 space-y-3.5 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[#1a1208] font-black mb-1">Date *</label>
+                  <input
+                    type="date"
+                    required
+                    value={editVoucherForm.date}
+                    onChange={e => setEditVoucherForm({ ...editVoucherForm, date: e.target.value })}
+                    className="w-full px-2.5 py-1.5 bg-white border-2 border-[#dccbb5] rounded-lg text-[#1a1208] font-black focus:outline-none focus:border-[#875522]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[#1a1208] font-black mb-1">Category / Head</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Owner Capital / Receipt"
+                    value={editVoucherForm.category}
+                    onChange={e => setEditVoucherForm({ ...editVoucherForm, category: e.target.value })}
+                    className="w-full px-2.5 py-1.5 bg-white border-2 border-[#dccbb5] rounded-lg text-[#1a1208] font-bold focus:outline-none focus:border-[#875522]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[#1a1208] font-black mb-1">
+                    {editVoucherForm.voucherType === 'payment' ? 'Paid From A/C *' : 'Deposit To A/C *'}
+                  </label>
+                  <select
+                    value={editVoucherForm.accountId}
+                    onChange={e => setEditVoucherForm({ ...editVoucherForm, accountId: e.target.value })}
+                    className="w-full px-2.5 py-1.5 bg-white border-2 border-[#dccbb5] rounded-lg text-[#1a1208] font-black focus:outline-none focus:border-[#875522]"
+                  >
+                    {ledgers.map(l => (
+                      <option key={l._id} value={l._id}>
+                        {l.name} ({l.group.toUpperCase()})
+                      </option>
+                    ))}
+                    {!ledgers.some(l => String(l._id) === String(editVoucherForm.accountId)) && editVoucherForm.accountId && (
+                      <option value={editVoucherForm.accountId}>
+                        {selectedLedgerItem?.name || 'Selected Account'}
+                      </option>
+                    )}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[#1a1208] font-black mb-1">Amount (₹) *</label>
+                  <input
+                    type="number"
+                    required
+                    placeholder="0.00"
+                    value={editVoucherForm.amount}
+                    onChange={e => setEditVoucherForm({ ...editVoucherForm, amount: e.target.value })}
+                    className="w-full px-2.5 py-1.5 bg-white border-2 border-[#dccbb5] rounded-lg text-[#1a1208] font-black font-mono focus:outline-none focus:border-[#875522]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[#1a1208] font-black mb-1">Party / Payer Name</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Ramesh Kumar..."
+                  value={editVoucherForm.partyName}
+                  onChange={e => setEditVoucherForm({ ...editVoucherForm, partyName: e.target.value })}
+                  className="w-full px-2.5 py-1.5 bg-white border-2 border-[#dccbb5] rounded-lg text-[#1a1208] font-bold focus:outline-none focus:border-[#875522]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[#1a1208] font-black mb-1">Remarks / Particulars</label>
+                <textarea
+                  rows="2"
+                  placeholder="Enter notes..."
+                  value={editVoucherForm.remarks}
+                  onChange={e => setEditVoucherForm({ ...editVoucherForm, remarks: e.target.value })}
+                  className="w-full px-2.5 py-1.5 bg-white border-2 border-[#dccbb5] rounded-lg text-[#1a1208] font-bold focus:outline-none focus:border-[#875522]"
+                />
+              </div>
+
+              {/* Actions */}
+              <div className="flex justify-between items-center pt-3 border-t-2 border-[#dccbb5]">
+                <button
+                  type="button"
+                  onClick={handleDeleteVoucher}
+                  disabled={editVoucherForm.saving}
+                  className="px-3.5 py-1.5 bg-rose-600 hover:bg-rose-700 text-white font-black rounded-lg transition-colors flex items-center space-x-1 shadow-sm cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Delete Voucher</span>
+                </button>
+
+                <div className="flex space-x-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowEditVoucherModal(false)}
+                    className="px-3.5 py-1.5 bg-white hover:bg-[#f5ede0] border border-[#dccbb5] text-[#1a1208] font-bold rounded-lg transition-colors cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={editVoucherForm.saving}
+                    className="px-4 py-1.5 bg-[#875522] hover:bg-[#724619] text-white font-black rounded-lg transition-colors flex items-center space-x-1 shadow-sm cursor-pointer"
+                  >
+                    <span>{editVoucherForm.saving ? 'Updating...' : 'Save Changes'}</span>
+                  </button>
+                </div>
+              </div>
+            </form>
           </div>
         </div>
       )}
@@ -2106,7 +2918,7 @@ const Layout = ({ children }) => {
         const todayStr = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' });
 
         return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-1 md:p-3 no-print font-mono">
+          <div id="ctrl-l-lookup-overlay" className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-1 md:p-3 no-print font-mono">
             <div className="bg-slate-950 border-2 border-emerald-600/70 rounded-2xl w-[98vw] max-w-[1750px] h-[95vh] shadow-2xl overflow-hidden text-slate-200 flex flex-col text-xs md:text-sm">
               
               {/* TOP MARG ERP GREEN BANNER */}
@@ -2359,11 +3171,12 @@ const Layout = ({ children }) => {
                           <th className="py-3 px-4 text-right">Receipt (Dr)</th>
                           <th className="py-3 px-4 text-right">Payment (Cr)</th>
                           <th className="py-3 px-4 text-right">Balance</th>
+                          <th className="py-3 px-4 text-center">Act</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-900/60 font-mono">
                         {ctrlLStatementLoading ? (
-                          <tr><td colSpan="6" className="p-12 text-center text-emerald-400 font-bold text-base">Loading statement...</td></tr>
+                          <tr><td colSpan="7" className="p-12 text-center text-emerald-400 font-bold text-base">Loading statement...</td></tr>
                         ) : ctrlLStatement.map((row, idx) => {
                           const isActive = ctrlLStatementIndex === idx;
                           return (
@@ -2376,6 +3189,7 @@ const Layout = ({ children }) => {
                               }}
                               onClick={() => handleAlterTransaction(row)}
                               onMouseEnter={() => setCtrlLStatementIndex(idx)}
+                              title={row.target ? 'Open voucher' : 'Edit / Delete Voucher'}
                               className={`cursor-pointer transition-all ${
                                 isActive
                                   ? 'bg-emerald-600 text-slate-950 font-extrabold shadow-md'
@@ -2390,12 +3204,44 @@ const Layout = ({ children }) => {
                               <td className="py-2.5 px-4 text-right font-bold whitespace-nowrap">
                                 {Math.abs(row.balance).toFixed(2)} {row.balanceType}
                               </td>
+                              <td className="py-2 px-3 text-center whitespace-nowrap" onClick={e => e.stopPropagation()}>
+                                <button
+                                  type="button"
+                                  title="Edit Voucher / Entry"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleAlterTransaction(row);
+                                  }}
+                                  className={`p-1 rounded transition cursor-pointer mr-1.5 ${
+                                    isActive
+                                      ? 'bg-black/30 hover:bg-black/50 text-amber-200'
+                                      : 'bg-amber-500/20 hover:bg-amber-500/40 text-amber-300'
+                                  }`}
+                                >
+                                  <Edit3 className="h-3.5 w-3.5 inline" />
+                                </button>
+                                <button
+                                  type="button"
+                                  title="Delete Voucher / Entry"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleDeleteCtrlLRow(row);
+                                  }}
+                                  className={`p-1 rounded transition cursor-pointer ${
+                                    isActive
+                                      ? 'bg-black/30 hover:bg-black/50 text-rose-200'
+                                      : 'bg-rose-500/20 hover:bg-rose-500/40 text-rose-300'
+                                  }`}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5 inline" />
+                                </button>
+                              </td>
                             </tr>
                           );
                         })}
 
                         {!ctrlLStatementLoading && ctrlLStatement.length === 0 && (
-                          <tr><td colSpan="6" className="p-12 text-center text-slate-500 italic text-sm">No bills or transactions in this period.</td></tr>
+                          <tr><td colSpan="7" className="p-12 text-center text-slate-500 italic text-sm">No bills or transactions in this period.</td></tr>
                         )}
                       </tbody>
                     </table>
@@ -2425,7 +3271,7 @@ const Layout = ({ children }) => {
 
               {/* FOOTER SHORTCUT HINT */}
               <div className="bg-slate-955 px-6 py-2.5 border-t border-slate-900 flex justify-between items-center text-xs text-slate-400 font-mono shrink-0">
-                <span>Use <kbd className="bg-slate-800 text-emerald-400 px-1.5 py-0.5 rounded">↑</kbd> <kbd className="bg-slate-800 text-emerald-400 px-1.5 py-0.5 rounded">↓</kbd> Arrow keys &amp; <kbd className="bg-emerald-950 text-emerald-400 px-2 py-0.5 rounded">Enter</kbd> to Select / Edit Bill</span>
+                <span>Use <kbd className="bg-slate-800 text-emerald-400 px-1.5 py-0.5 rounded">↑</kbd> <kbd className="bg-slate-800 text-emerald-400 px-1.5 py-0.5 rounded">↓</kbd> Arrow keys &amp; <kbd className="bg-emerald-950 text-emerald-400 px-2 py-0.5 rounded">Enter</kbd> to Edit / Open Voucher</span>
                 <span>Press <kbd className="bg-slate-800 text-slate-300 px-1.5 py-0.5 rounded">Esc</kbd> to Go Back / Close</span>
               </div>
 

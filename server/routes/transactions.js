@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const mongoose = require('mongoose');
 const xlsx = require('xlsx');
 const Transaction = require('../models/Transaction');
 const Deal = require('../models/Deal');
@@ -190,7 +191,12 @@ router.get('/', authMiddleware, async (req, res) => {
 // @desc    Get payment receipt print details
 router.get('/:id/print', authMiddleware, async (req, res) => {
   try {
-    const transaction = await Transaction.findOne({ _id: req.params.id, companyId: req.user.companyId })
+    const isObjectId = mongoose.Types.ObjectId.isValid(req.params.id);
+    const query = isObjectId
+      ? { _id: req.params.id, companyId: req.user.companyId }
+      : { transactionNo: Number(req.params.id), companyId: req.user.companyId };
+
+    const transaction = await Transaction.findOne(query)
       .populate('customerId')
       .populate('dealId');
 
@@ -213,7 +219,12 @@ router.get('/:id/print', authMiddleware, async (req, res) => {
 // @desc    Get single transaction
 router.get('/:id', authMiddleware, async (req, res) => {
   try {
-    const transaction = await Transaction.findOne({ _id: req.params.id, companyId: req.user.companyId })
+    const isObjectId = mongoose.Types.ObjectId.isValid(req.params.id);
+    const query = isObjectId
+      ? { _id: req.params.id, companyId: req.user.companyId }
+      : { transactionNo: Number(req.params.id), companyId: req.user.companyId };
+
+    const transaction = await Transaction.findOne(query)
       .populate('customerId')
       .populate('dealId');
     if (!transaction) {
@@ -252,6 +263,12 @@ router.post('/', authMiddleware, async (req, res) => {
     const deal = await Deal.findById(dealId);
     if (!deal) {
       return res.status(404).json({ message: 'Deal not found' });
+    }
+
+    if (req.body.dealAmount !== undefined && Number(req.body.dealAmount) > deal.dealAmount) {
+      return res.status(400).json({
+        message: `Transaction Deal Amount (₹${req.body.dealAmount}) cannot exceed original Deal Amount (₹${deal.dealAmount})`
+      });
     }
 
     // Auto calculation
@@ -322,9 +339,15 @@ router.post('/', authMiddleware, async (req, res) => {
         const LedgerAccount = require('../models/LedgerAccount');
         const acc = await LedgerAccount.findOne({ name: 'Cash', group: 'cash', companyId: req.user.companyId });
         if (acc) accountId = acc._id;
-      } else if (payMode === 'bank' && bankId) {
+      } else {
         const LedgerAccount = require('../models/LedgerAccount');
-        const acc = await LedgerAccount.findOne({ bankId, companyId: req.user.companyId });
+        let acc = null;
+        if (bankId) {
+          acc = await LedgerAccount.findOne({ bankId, companyId: req.user.companyId });
+        }
+        if (!acc) {
+          acc = await LedgerAccount.findOne({ name: 'Main Bank Account', group: 'bank', companyId: req.user.companyId });
+        }
         if (acc) accountId = acc._id;
       }
 
@@ -350,18 +373,13 @@ router.post('/', authMiddleware, async (req, res) => {
       deal.lastPaidUpto = new Date(tranDate);
     }
     
-    // 2. Update Deal status
-    if (isSettlement && pBalance === 0 && cBalance === 0) {
+    // 2. Only mark Deal as settled if principal is completely cleared or explicitly settled
+    if (pBalance === 0 && (isSettlement || status === 'settled')) {
       deal.status = 'settled';
       deal.stopDate = new Date(tranDate);
     } else {
-      // Check if deal is overdue (past end date and not settled)
-      const now = new Date();
-      if (deal.dealEndDate && now > deal.dealEndDate) {
-        deal.status = 'overdue';
-      } else {
-        deal.status = 'active';
-      }
+      deal.status = 'active';
+      deal.stopDate = undefined;
     }
 
     await deal.save();
@@ -373,13 +391,169 @@ router.post('/', authMiddleware, async (req, res) => {
   }
 });
 
+// @route   PUT /api/transactions/:id
+// @desc    Update existing Transaction, synchronize ledger entries and deal milestones
+router.put('/:id', authMiddleware, async (req, res) => {
+  const {
+    dealId,
+    customerId,
+    tranDate,
+    dealAmount,
+    interestPerMonth,
+    ratePercentPerMonth,
+    noOfMonths,
+    noOfDays,
+    isSettlement,
+    closingDate,
+    payMode,
+    bankId,
+    chequeNo,
+    remarks,
+    principle,
+    compound,
+    discount,
+    settlementAmount,
+    totalPaid
+  } = req.body;
+
+  try {
+    const isObjectId = mongoose.Types.ObjectId.isValid(req.params.id);
+    const query = isObjectId
+      ? { _id: req.params.id, companyId: req.user.companyId }
+      : { transactionNo: Number(req.params.id), companyId: req.user.companyId };
+
+    const transaction = await Transaction.findOne(query);
+    if (!transaction) {
+      return res.status(404).json({ message: 'Transaction not found' });
+    }
+
+    const effectiveDealId = dealId || transaction.dealId;
+    const deal = await Deal.findById(effectiveDealId);
+    if (!deal) {
+      return res.status(404).json({ message: 'Deal not found' });
+    }
+
+    // Recalculate balances
+    const pAmtPaid = principle?.amountPaid !== undefined ? Number(principle.amountPaid) : (transaction.principle?.amountPaid || 0);
+    const pToBePaid = principle?.toBePaid !== undefined ? Number(principle.toBePaid) : (transaction.principle?.toBePaid || deal.dealAmount);
+    const pBalance = Math.max(0, pToBePaid - pAmtPaid);
+
+    const cAmtPaid = compound?.amountPaid !== undefined ? Number(compound.amountPaid) : (transaction.compound?.amountPaid || 0);
+    const cToBePaid = compound?.toBePaid !== undefined ? Number(compound.toBePaid) : (transaction.compound?.toBePaid || 0);
+    const cBalance = Math.max(0, cToBePaid - cAmtPaid);
+
+    const manualDiscount = discount !== undefined ? Number(discount) : (transaction.discount || 0);
+    const finalTotalPaid = totalPaid !== undefined ? Number(totalPaid) : (pAmtPaid + cAmtPaid - manualDiscount);
+    const status = (pBalance === 0 && cBalance === 0) ? 'settled' : 'partial';
+
+    // Update transaction fields
+    if (dealId) transaction.dealId = dealId;
+    if (customerId) transaction.customerId = customerId;
+    if (tranDate) transaction.tranDate = tranDate;
+    if (dealAmount !== undefined) {
+      if (Number(dealAmount) > deal.dealAmount) {
+        return res.status(400).json({
+          message: `Transaction Deal Amount (₹${dealAmount}) cannot exceed original Deal Amount (₹${deal.dealAmount})`
+        });
+      }
+      transaction.dealAmount = Number(dealAmount);
+    }
+    if (interestPerMonth !== undefined) transaction.interestPerMonth = Number(interestPerMonth);
+    if (ratePercentPerMonth !== undefined) transaction.ratePercentPerMonth = Number(ratePercentPerMonth);
+    if (noOfMonths !== undefined) transaction.noOfMonths = Number(noOfMonths);
+    if (noOfDays !== undefined) transaction.noOfDays = Number(noOfDays);
+    if (isSettlement !== undefined) transaction.isSettlement = isSettlement;
+    if (closingDate !== undefined) transaction.closingDate = isSettlement ? (closingDate || tranDate) : undefined;
+    if (payMode) transaction.payMode = payMode;
+    transaction.bankId = (payMode !== 'cash') ? (bankId || transaction.bankId) : undefined;
+    if (chequeNo !== undefined) transaction.chequeNo = chequeNo;
+    if (remarks !== undefined) transaction.remarks = remarks;
+    if (settlementAmount !== undefined) transaction.settlementAmount = Number(settlementAmount);
+
+    transaction.principle = {
+      toBePaid: pToBePaid,
+      amountPaid: pAmtPaid,
+      balance: pBalance
+    };
+    transaction.compound = {
+      lastBalance: compound?.lastBalance ?? transaction.compound?.lastBalance ?? 0,
+      currentBalance: compound?.currentBalance ?? transaction.compound?.currentBalance ?? 0,
+      toBePaid: cToBePaid,
+      amountPaid: cAmtPaid,
+      balance: cBalance
+    };
+    transaction.discount = manualDiscount;
+    transaction.totalPaid = finalTotalPaid;
+    transaction.status = status;
+
+    await transaction.save();
+
+    // Synchronize Ledger
+    try {
+      const { deleteRefTransactions, postToLedger } = require('../utils/ledgerHelper');
+      await deleteRefTransactions(transaction._id);
+
+      let accountId = null;
+      const effectivePayMode = transaction.payMode || 'cash';
+      if (effectivePayMode === 'cash') {
+        const LedgerAccount = require('../models/LedgerAccount');
+        const acc = await LedgerAccount.findOne({ name: 'Cash', group: 'cash', companyId: req.user.companyId });
+        if (acc) accountId = acc._id;
+      } else {
+        const LedgerAccount = require('../models/LedgerAccount');
+        let acc = null;
+        if (transaction.bankId) {
+          acc = await LedgerAccount.findOne({ bankId: transaction.bankId, companyId: req.user.companyId });
+        }
+        if (!acc) {
+          acc = await LedgerAccount.findOne({ name: 'Main Bank Account', group: 'bank', companyId: req.user.companyId });
+        }
+        if (acc) accountId = acc._id;
+      }
+
+      if (accountId) {
+        await postToLedger({
+          accountId,
+          date: transaction.tranDate,
+          type: 'add',
+          amount: Number(transaction.totalPaid),
+          refType: 'transaction',
+          refId: transaction._id,
+          remarks: `Pledge payment received. Tx #${transaction.transactionNo}`,
+          companyId: req.user.companyId
+        });
+      }
+    } catch (e) {
+      console.error('Ledger sync failed for transaction update:', e);
+    }
+
+    // Update Deal milestones
+    if (cBalance === 0) {
+      deal.lastPaidUpto = new Date(transaction.tranDate);
+    }
+    if (pBalance === 0 && (transaction.isSettlement || status === 'settled')) {
+      deal.status = 'settled';
+      deal.stopDate = new Date(transaction.tranDate);
+    } else {
+      deal.status = 'active';
+      deal.stopDate = undefined;
+    }
+    await deal.save();
+
+    const populatedTx = await Transaction.findById(transaction._id)
+      .populate('customerId')
+      .populate('dealId');
+
+    res.json(populatedTx);
+  } catch (err) {
+    console.error('Error updating transaction:', err);
+    res.status(500).json({ message: 'Server error updating transaction', error: err.message });
+  }
+});
+
 // @route   DELETE /api/transactions/:id
 // @desc    Delete a transaction (and rollback deal milestones)
 router.delete('/:id', authMiddleware, async (req, res) => {
-  if (req.user.role !== 'admin') {
-    return res.status(403).json({ message: 'Permission denied' });
-  }
-
   try {
     const transaction = await Transaction.findOne({ _id: req.params.id, companyId: req.user.companyId });
     if (!transaction) {

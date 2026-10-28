@@ -6,23 +6,7 @@ const Transaction = require('../models/Transaction');
 const LedgerAccount = require('../models/LedgerAccount');
 const LedgerTransaction = require('../models/LedgerTransaction');
 const authMiddleware = require('../middleware/auth');
-
-// Helper to compute ledger balance up to a cutoff date
-const getAccountBalance = async (accountId, companyId, cutoffDate) => {
-  const acc = await LedgerAccount.findById(accountId);
-  if (!acc) return 0;
-
-  const txs = await LedgerTransaction.find({
-    accountId,
-    companyId,
-    date: { $lte: cutoffDate }
-  });
-
-  const totalAdd = txs.filter(t => t.type === 'add').reduce((sum, t) => sum + t.amount, 0);
-  const totalDeduct = txs.filter(t => t.type === 'deduct').reduce((sum, t) => sum + t.amount, 0);
-
-  return acc.openingBalance + totalAdd - totalDeduct;
-};
+const { syncDefaultLedgersAndOpenings, getAccountBalanceDetailed } = require('../utils/ledgerHelper');
 
 // @route   GET /api/dashboard
 // @desc    Retrieve date-scoped metrics for Dashboard
@@ -48,38 +32,7 @@ router.get('/', authMiddleware, async (req, res) => {
     endOfPrevDay.setUTCHours(23, 59, 59, 999);
 
     // Ensure default ledgers exist and sync with GirviSetup opening balance
-    const GirviSetup = require('../models/GirviSetup');
-    const girviSetup = await GirviSetup.findOne({ companyId });
-    
-    let cashAcc = await LedgerAccount.findOne({ name: 'Cash', group: 'cash', companyId });
-    const expectedCashOpening = girviSetup?.openingCashBalance !== undefined ? girviSetup.openingCashBalance : (girviSetup?.openingBalance || 0);
-    if (!cashAcc) {
-      cashAcc = new LedgerAccount({ name: 'Cash', group: 'cash', openingBalance: expectedCashOpening, companyId });
-      await cashAcc.save();
-    } else if (girviSetup && (girviSetup.openingBalanceMode === 'cash' || girviSetup.openingBalanceMode === 'both')) {
-      if (girviSetup.openingBalanceMode === 'cash' && girviSetup.openingBalance !== undefined && cashAcc.openingBalance !== girviSetup.openingBalance) {
-        cashAcc.openingBalance = Number(girviSetup.openingBalance);
-        await cashAcc.save();
-      } else if (girviSetup.openingBalanceMode === 'both' && girviSetup.openingCashBalance !== undefined && cashAcc.openingBalance !== girviSetup.openingCashBalance) {
-        cashAcc.openingBalance = Number(girviSetup.openingCashBalance);
-        await cashAcc.save();
-      }
-    }
-
-    let bankAcc = await LedgerAccount.findOne({ name: 'Main Bank Account', group: 'bank', companyId });
-    const expectedBankOpening = girviSetup?.openingBankBalance || 0;
-    if (!bankAcc) {
-      bankAcc = new LedgerAccount({ name: 'Main Bank Account', group: 'bank', openingBalance: expectedBankOpening, companyId });
-      await bankAcc.save();
-    } else if (girviSetup && (girviSetup.openingBalanceMode === 'bank' || girviSetup.openingBalanceMode === 'both')) {
-      if (girviSetup.openingBalanceMode === 'bank' && girviSetup.openingBalance !== undefined && bankAcc.openingBalance !== girviSetup.openingBalance) {
-        bankAcc.openingBalance = Number(girviSetup.openingBalance);
-        await bankAcc.save();
-      } else if (girviSetup.openingBalanceMode === 'both' && girviSetup.openingBankBalance !== undefined && bankAcc.openingBalance !== girviSetup.openingBankBalance) {
-        bankAcc.openingBalance = Number(girviSetup.openingBankBalance);
-        await bankAcc.save();
-      }
-    }
+    const { cashAcc, bankAcc, girviSetup } = await syncDefaultLedgersAndOpenings(companyId);
 
     const accounts = await LedgerAccount.find({ companyId, group: { $in: ['cash', 'bank'] } });
 
@@ -89,7 +42,8 @@ router.get('/', authMiddleware, async (req, res) => {
     let prevBank = 0;
 
     for (const acc of accounts) {
-      const bal = await getAccountBalance(acc._id, companyId, endOfPrevDay);
+      const balRes = await getAccountBalanceDetailed(acc._id, companyId, endOfPrevDay);
+      const bal = balRes.closingBalance;
       baseOpeningBalance += bal;
       if (acc.group === 'cash') prevCash += bal;
       if (acc.group === 'bank') prevBank += bal;
@@ -105,17 +59,28 @@ router.get('/', authMiddleware, async (req, res) => {
 
     const openingBalance = baseOpeningBalance + todayAdjustments;
 
-    // 3. Calculate Today's closing positions
-    let closingBalance = 0;
+    // 3. Calculate Today's closing positions (Cash in Hand, Bank Balance, and Store Closing Balance)
     let cashInHand = 0;
     let bankBalance = 0;
 
+    // Use endOfDay cutoff so Cash in Hand reflects transactions up to today and matches Cash Ledger
     for (const acc of accounts) {
-      const bal = await getAccountBalance(acc._id, companyId, endOfDay);
-      closingBalance += bal;
+      const balRes = await getAccountBalanceDetailed(acc._id, companyId, endOfDay);
+      const bal = balRes.closingBalance;
       if (acc.group === 'cash') cashInHand += bal;
       if (acc.group === 'bank') bankBalance += bal;
     }
+
+    // Set closingBalance based on store configuration (if cash mode, closing balance matches Cash Ledger exactly)
+    let closingBalance = cashInHand;
+    if (girviSetup?.openingBalanceMode === 'bank') {
+      closingBalance = bankBalance;
+    } else if (girviSetup?.openingBalanceMode === 'both') {
+      closingBalance = cashInHand + bankBalance;
+    } else {
+      closingBalance = cashInHand;
+    }
+
 
     // 4. Calculate Customer Lending and Interest Details for the date D
     const dealsToday = await Deal.find({

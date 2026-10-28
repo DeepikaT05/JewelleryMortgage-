@@ -44,8 +44,13 @@ router.post('/login', async (req, res) => {
     };
 
     const secret = process.env.JWT_SECRET || 'girvi_secret_key_2026_998811';
-    jwt.sign(payload, secret, { expiresIn: '7d' }, (err, token) => {
+    jwt.sign(payload, secret, { expiresIn: '7d' }, async (err, token) => {
       if (err) throw err;
+      try {
+        const { setCache } = require('../utils/redisClient');
+        await setCache(`user:session:${user._id}`, payload, 86400);
+      } catch (cacheErr) {}
+
       res.json({
         token,
         user: {

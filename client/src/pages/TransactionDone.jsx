@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import Toast from '../components/Toast';
 import { formatIndianCurrency } from '../utils/format';
@@ -11,10 +12,12 @@ import {
   User, 
   Receipt,
   FileCheck,
+  Edit3,
   X
 } from 'lucide-react';
 
 const TransactionDone = () => {
+  const navigate = useNavigate();
   const [toast, setToast] = useState(null);
   const [transactions, setTransactions] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -310,7 +313,12 @@ const TransactionDone = () => {
                       {t.customerId?.mobile || 'N/A'}
                     </td>
                     <td className="py-3 px-4 font-mono text-slate-300">
-                      #{t.dealId?.dealNo || 'N/A'}
+                      <div>#{t.dealId?.dealNo || 'N/A'}</div>
+                      {t.remarks && (
+                        <div className="text-[10px] text-amber-300 font-sans italic font-normal mt-0.5 max-w-[160px] truncate" title={t.remarks}>
+                          💬 {t.remarks}
+                        </div>
+                      )}
                     </td>
                     <td className="py-3 px-4 text-right font-mono text-slate-200 font-semibold">
                       ₹{formatIndianCurrency(t.principle?.amountPaid || 0)}
@@ -329,14 +337,24 @@ const TransactionDone = () => {
                       </span>
                     </td>
                     <td className="py-3 px-4 text-center">
-                      <button
-                        onClick={() => handleOpenReceiptModal(t._id)}
-                        className="px-3 py-1.5 bg-sky-900/30 hover:bg-sky-900/50 border border-sky-500/30 text-sky-300 rounded-lg text-xs font-semibold transition-all inline-flex items-center space-x-1"
-                        title="View / Print Payment Receipt"
-                      >
-                        <Printer className="h-3.5 w-3.5" />
-                        <span>Receipt</span>
-                      </button>
+                      <div className="flex items-center justify-center space-x-1.5">
+                        <button
+                          onClick={() => navigate('/transaction', { state: { transactionId: t._id } })}
+                          className="px-2.5 py-1.5 bg-amber-600/20 hover:bg-amber-600/40 border border-amber-500/30 text-amber-300 rounded-lg text-xs font-semibold transition-all inline-flex items-center space-x-1"
+                          title="Edit this transaction in the form"
+                        >
+                          <Edit3 className="h-3.5 w-3.5" />
+                          <span>Edit</span>
+                        </button>
+                        <button
+                          onClick={() => handleOpenReceiptModal(t._id)}
+                          className="px-2.5 py-1.5 bg-sky-900/30 hover:bg-sky-900/50 border border-sky-500/30 text-sky-300 rounded-lg text-xs font-semibold transition-all inline-flex items-center space-x-1"
+                          title="View / Print Payment Receipt"
+                        >
+                          <Printer className="h-3.5 w-3.5" />
+                          <span>Receipt</span>
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -401,6 +419,12 @@ const TransactionDone = () => {
                   <span className="text-emerald-700">₹{formatIndianCurrency(activeReceipt.transaction?.totalPaid || 0)}</span>
                 </div>
               </div>
+
+              {(activeReceipt.transaction?.remarks || activeReceipt.transaction?.dealId?.remarks) && (
+                <div className="p-2 border border-black/20 bg-slate-50 rounded text-xs italic">
+                  <strong>Remarks:</strong> {activeReceipt.transaction.remarks || activeReceipt.transaction.dealId?.remarks}
+                </div>
+              )}
 
               <div className="text-[10px] text-right font-bold pt-4 text-gray-700">
                 Authorized Signature

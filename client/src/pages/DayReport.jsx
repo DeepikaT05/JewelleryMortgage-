@@ -146,7 +146,20 @@ const DayReport = () => {
         (row) => `
           <tr>
             <td style="text-align:center;">${row.serial}</td>
-            <td><strong>${row.customerName || ""}</strong> <span class="tag ${row.type === "Deal" ? "tag-deal" : "tag-receipt"}">${row.type}</span></td>
+            <td>
+              <div>
+                <strong>${row.customerName || ""}</strong> 
+                <span class="tag ${row.type === "Deal" ? "tag-deal" : "tag-receipt"}">${row.type}</span>
+              </div>
+              ${row.customerFather ? `<div style="font-size:10px;color:#333;margin-top:2px;">S/o, W/o: <strong>${row.customerFather}</strong></div>` : ''}
+              ${(row.customerAddress || row.customerMobile || row.customerCode) ? `
+                <div style="font-size:9.5px;color:#555;margin-top:2px;">
+                  ${row.customerAddress ? `<span>📍 ${row.customerAddress}</span> ` : ''}
+                  ${row.customerMobile ? `<span>📞 ${row.customerMobile}</span> ` : ''}
+                  ${row.customerCode ? `<span>(ID: #${row.customerCode})</span>` : ''}
+                </div>` : ''}
+              ${row.itemSummary ? `<div style="font-size:9.5px;color:#854d0e;margin-top:2px;">📦 ${row.itemSummary}</div>` : ''}
+            </td>
             <td class="mono">${row.refNo1 || ""}</td>
             <td class="mono right">${row.principalAmt > 0 ? "₹" + formatIndianCurrency(row.principalAmt) : "—"}</td>
             <td class="mono right">${row.interestAmt > 0 ? "₹" + formatIndianCurrency(row.interestAmt) : "—"}</td>
@@ -301,7 +314,19 @@ const DayReport = () => {
                 ${(report.rows || []).map(r => `
                   <tr>
                     <td style="text-align:center;">${r.serial}</td>
-                    <td><strong>${r.customerName || ''}</strong> (${r.type})</td>
+                    <td>
+                      <div>
+                        <strong>${r.customerName || ''}</strong> (${r.type})
+                      </div>
+                      ${r.customerFather ? `<div style="font-size:10px;color:#333;margin-top:2px;">S/o, W/o: <strong>${r.customerFather}</strong></div>` : ''}
+                      ${(r.customerAddress || r.customerMobile || r.customerCode) ? `
+                        <div style="font-size:9.5px;color:#555;margin-top:2px;">
+                          ${r.customerAddress ? `<span>📍 ${r.customerAddress}</span> ` : ''}
+                          ${r.customerMobile ? `<span>📞 ${r.customerMobile}</span> ` : ''}
+                          ${r.customerCode ? `<span>(ID: #${r.customerCode})</span>` : ''}
+                        </div>` : ''}
+                      ${r.itemSummary ? `<div style="font-size:9.5px;color:#854d0e;margin-top:2px;">📦 ${r.itemSummary}</div>` : ''}
+                    </td>
                     <td class="mono">${r.refNo1 || ''}</td>
                     <td class="mono right">${r.principalAmt > 0 ? '₹' + formatIndianCurrency(r.principalAmt) : '—'}</td>
                     <td class="mono right">${r.interestAmt > 0 ? '₹' + formatIndianCurrency(r.interestAmt) : '—'}</td>
@@ -503,10 +528,29 @@ const DayReport = () => {
                       <tr key={idx}>
                         <td className="border border-gray-400 p-1.5 text-center font-mono">{row.serial}</td>
                         <td className="border border-gray-400 p-1.5 font-bold">
-                          {row.customerName || ""}
-                          <span className={`ml-1 px-1.5 py-0.5 rounded text-[8.5px] font-extrabold ${row.type === "Deal" ? "bg-rose-900 text-white border border-rose-700" : "bg-emerald-900 text-white border border-emerald-700"}`}>
-                            {row.type}
-                          </span>
+                          <div>
+                            {row.customerName || ""}
+                            <span className={`ml-1 px-1.5 py-0.5 rounded text-[8.5px] font-extrabold ${row.type === "Deal" ? "bg-rose-900 text-white border border-rose-700" : "bg-emerald-900 text-white border border-emerald-700"}`}>
+                              {row.type}
+                            </span>
+                          </div>
+                          {row.customerFather && (
+                            <div className="text-[9.5px] font-normal text-gray-700 mt-0.5">
+                              S/o, W/o: <span className="font-semibold">{row.customerFather}</span>
+                            </div>
+                          )}
+                          {(row.customerAddress || row.customerMobile || row.customerCode) && (
+                            <div className="text-[9px] font-normal text-gray-600 mt-0.5 flex flex-wrap gap-x-2">
+                              {row.customerAddress && <span>📍 {row.customerAddress}</span>}
+                              {row.customerMobile && <span>📞 {row.customerMobile}</span>}
+                              {row.customerCode && <span>(ID: #{row.customerCode})</span>}
+                            </div>
+                          )}
+                          {row.itemSummary && (
+                            <div className="text-[9px] font-medium text-amber-900 mt-0.5">
+                              📦 {row.itemSummary}
+                            </div>
+                          )}
                         </td>
                         <td className="border border-gray-400 p-1.5 font-mono">{row.refNo1 || ""}</td>
                         <td className="border border-gray-400 p-1.5 text-right font-mono">{row.principalAmt > 0 ? `₹${formatIndianCurrency(row.principalAmt)}` : "—"}</td>
@@ -749,15 +793,34 @@ const DayReport = () => {
                     <tr key={idx} className="hover:bg-slate-900/20 transition-colors">
                       <td className="py-3 px-4 font-mono text-slate-400">{row.serial}</td>
                       <td className="py-3 px-4">
-                        <span className="font-semibold text-slate-200 print:text-black">{row.customerName}</span>
-                        {" "}
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                          row.type === "Deal"
-                            ? "bg-rose-900/30 text-rose-400 border border-rose-900/50 print:bg-rose-100 print:text-rose-700"
-                            : "bg-emerald-900/30 text-emerald-400 border border-emerald-900/50 print:bg-emerald-100 print:text-emerald-700"
-                        }`}>
-                          {row.type}
-                        </span>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-semibold text-slate-200 print:text-black">{row.customerName}</span>
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                            row.type === "Deal"
+                              ? "bg-rose-900/30 text-rose-400 border border-rose-900/50 print:bg-rose-100 print:text-rose-700"
+                              : "bg-emerald-900/30 text-emerald-400 border border-emerald-900/50 print:bg-emerald-100 print:text-emerald-700"
+                          }`}>
+                            {row.type}
+                          </span>
+                        </div>
+                        {row.customerFather && (
+                          <div className="text-xs text-slate-400 print:text-slate-700 mt-0.5">
+                            S/o, W/o: <span className="text-slate-300 print:text-black font-medium">{row.customerFather}</span>
+                          </div>
+                        )}
+                        {(row.customerAddress || row.customerMobile || row.customerCode) && (
+                          <div className="text-[11px] text-slate-450 print:text-slate-600 mt-0.5 flex flex-wrap items-center gap-x-2">
+                            {row.customerAddress && <span>📍 {row.customerAddress}</span>}
+                            {row.customerMobile && <span>📞 {row.customerMobile}</span>}
+                            {row.customerCode && <span className="text-slate-400 font-mono">#{row.customerCode}</span>}
+                          </div>
+                        )}
+                        {row.itemSummary && (
+                          <div className="text-[11px] text-amber-400/90 print:text-amber-800 mt-1 flex items-center gap-1 font-sans">
+                            <span>📦</span>
+                            <span>{row.itemSummary}</span>
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 px-4 font-mono text-slate-350 print:text-black">{row.refNo1}</td>
                       <td className="py-3 px-4 text-right font-mono text-rose-400 print:text-rose-600">
