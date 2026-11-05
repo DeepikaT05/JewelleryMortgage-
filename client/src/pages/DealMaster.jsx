@@ -16,7 +16,9 @@ import {
   Edit3,
   Copy,
   XSquare,
-  ArrowLeft
+  ArrowLeft,
+  Loader2,
+  CheckCircle2
 } from 'lucide-react';
 
 const getImageUrl = (url) => {
@@ -70,6 +72,7 @@ const DealMaster = () => {
   const [dealIndex, setDealIndex] = useState(-1);
   const [isEditMode, setIsEditMode] = useState(false);
   const [isNewRecord, setIsNewRecord] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   
   const [showCustModal, setShowCustModal] = useState(false);
   const [showItemModal, setShowItemModal] = useState(false);
@@ -625,6 +628,8 @@ const DealMaster = () => {
   };
 
   const handleSaveDeal = async () => {
+    if (isSaving) return;
+
     if (!form.customerId || !form.dealAmount) {
       triggerToast('Customer and Deal Amount are required', 'error');
       return;
@@ -669,23 +674,47 @@ const DealMaster = () => {
         estimatedValue: toNumber(it.estimatedValue),
       })),
     };
+
+    setIsSaving(true);
     try {
       let savedDealId = form._id;
+      let finalDeal = null;
+
       if (!form._id) {
         // New deal
         const res = await axios.post('/api/deals', payload);
         savedDealId = res.data._id;
-        triggerToast('Deal saved successfully!');
+        finalDeal = res.data;
+
+        if (res.data.alreadySaved) {
+          triggerToast(`Deal pehle se saved hai! (Deal #${res.data.dealNo})`, 'info');
+        } else {
+          triggerToast(`Deal #${res.data.dealNo} saved successfully!`, 'success');
+        }
+
+        // CRITICAL: Update form so _id and dealNo are set. Prevents any duplicate POST!
+        setForm(prev => ({
+          ...prev,
+          _id: res.data._id,
+          dealNo: res.data.dealNo || prev.dealNo,
+          refNo: res.data.refNo || prev.refNo
+        }));
+        setIsNewRecord(false);
       } else {
         // Update existing deal
         const res = await axios.put(`/api/deals/${form._id}`, payload);
         savedDealId = res.data._id;
-        triggerToast('Deal updated successfully!');
+        finalDeal = res.data;
+        triggerToast(`Deal #${res.data.dealNo || form.dealNo} updated successfully!`, 'success');
       }
 
       // Refresh deal list for copy/reference
-      const listRes = await axios.get('/api/deals?limit=1000');
-      setDeals(listRes.data.deals);
+      try {
+        const listRes = await axios.get('/api/deals?limit=1000');
+        setDeals(listRes.data.deals || []);
+      } catch (e) {
+        console.error('Error refreshing deals list:', e);
+      }
 
       // Open print voucher modal right in front of user and stay open until cut (X) is clicked
       try {
@@ -693,13 +722,51 @@ const DealMaster = () => {
         setDealPrintModalData(printRes.data);
       } catch (err) {
         setDealPrintModalData({
-          deal: { ...payload, _id: savedDealId, dealNo: form.dealNo },
+          deal: { ...(finalDeal || payload), _id: savedDealId, dealNo: finalDeal?.dealNo || form.dealNo },
           company: companyDetails
         });
       }
       setShowDealPrintModal(true);
     } catch (err) {
-      triggerToast(err.response?.data?.message || 'Error saving deal', 'error');
+      // Network issue check: If network dropped or timeout occurred, check whether server already saved it!
+      if (!form._id && payload.refNo) {
+        try {
+          const verifyRes = await axios.get(`/api/deals?search=${encodeURIComponent(payload.refNo)}&limit=5`);
+          const found = (verifyRes.data?.deals || []).find(d => String(d.refNo).trim() === String(payload.refNo).trim());
+          if (found) {
+            triggerToast(`Network slow tha, par Deal #${found.dealNo} pehle hi save ho chuka tha!`, 'success');
+            setForm(prev => ({
+              ...prev,
+              _id: found._id,
+              dealNo: found.dealNo,
+              refNo: found.refNo
+            }));
+            setIsNewRecord(false);
+
+            // Refresh deals list
+            const listRes = await axios.get('/api/deals?limit=1000');
+            setDeals(listRes.data.deals || []);
+
+            try {
+              const printRes = await axios.get(`/api/deals/${found._id}/print`);
+              setDealPrintModalData(printRes.data);
+            } catch (e) {
+              setDealPrintModalData({
+                deal: found,
+                company: companyDetails
+              });
+            }
+            setShowDealPrintModal(true);
+            return;
+          }
+        } catch (checkErr) {
+          console.error('Could not verify deal after network error:', checkErr);
+        }
+      }
+
+      triggerToast(err.response?.data?.message || 'Error saving deal. Network issue ho sakta hai, kripya connection check karein.', 'error');
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -721,9 +788,15 @@ const DealMaster = () => {
   const handleCopyDeal = async (copyId) => {
     try {
       const res = await axios.get(`/api/deals/copy/${copyId}`);
+      const yy = new Date().getFullYear().toString().slice(-2);
+      const mm = String(new Date().getMonth() + 1).padStart(2, '0');
+      const rand = Math.floor(1000 + Math.random() * 9000);
+      const autoRef = `REF-${yy}${mm}-${rand}`;
+
       setForm(prev => ({
         ...prev,
         ...res.data,
+        refNo: autoRef,
         dealNo: 'Auto',
         dealDate: new Date().toISOString().split('T')[0],
         _id: ''
@@ -1863,15 +1936,27 @@ const DealMaster = () => {
               <button
                 id="toolbar-save-button"
                 type="button"
+                disabled={isSaving}
                 onClick={handleSaveDeal}
                 className={`flex items-center gap-1.5 px-4 py-2 text-white rounded-lg text-xs font-bold shadow-md transition-all cursor-pointer ${
-                  form._id
-                    ? 'bg-amber-600 hover:bg-amber-500 font-extrabold ring-1 ring-amber-400'
-                    : 'bg-primary-600 hover:bg-primary-500'
+                  isSaving
+                    ? 'opacity-60 cursor-not-allowed bg-slate-700'
+                    : form._id
+                      ? 'bg-amber-600 hover:bg-amber-500 font-extrabold ring-1 ring-amber-400'
+                      : 'bg-primary-600 hover:bg-primary-500'
                 }`}
               >
-                {form._id ? <Edit3 className="h-3.5 w-3.5" /> : <Save className="h-3.5 w-3.5" />}
-                <span>{form._id ? 'Update Deal' : 'Save Deal'}</span>
+                {isSaving ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <span>Saving Deal...</span>
+                  </>
+                ) : (
+                  <>
+                    {form._id ? <Edit3 className="h-3.5 w-3.5" /> : <Save className="h-3.5 w-3.5" />}
+                    <span>{form._id ? 'Update Deal' : 'Save Deal'}</span>
+                  </>
+                )}
               </button>
 
               <button

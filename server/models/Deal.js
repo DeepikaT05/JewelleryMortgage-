@@ -136,4 +136,6 @@ DealSchema.pre('save', function (next) {
   next();
 });
 
+DealSchema.index({ companyId: 1, refNo: 1 }, { unique: true, sparse: true });
+
 module.exports = mongoose.model('Deal', DealSchema);

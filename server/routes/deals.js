@@ -131,6 +131,7 @@ router.get('/copy/:id', authMiddleware, async (req, res) => {
     // Remove identifier fields
     delete deal._id;
     delete deal.dealNo;
+    delete deal.refNo;
     delete deal.createdAt;
     delete deal.updatedAt;
     
@@ -192,6 +193,9 @@ router.get('/:id', authMiddleware, async (req, res) => {
   }
 });
 
+// Active in-flight creation locks to prevent duplicate deal creation on rapid retries/network lags
+const activeCreationLocks = new Set();
+
 // @route   POST /api/deals
 // @desc    Create new Deal (includes auto calculations)
 router.post('/', authMiddleware, async (req, res) => {
@@ -243,7 +247,49 @@ router.post('/', authMiddleware, async (req, res) => {
     });
   }
 
+  const cleanRefNo = typeof refNo === 'string' ? refNo.trim() : '';
+  const lockKey = cleanRefNo ? `${req.user.companyId}:${cleanRefNo}` : null;
+
+  // 1. In-flight race condition lock: If another request is currently saving this refNo, wait for it
+  if (lockKey) {
+    if (activeCreationLocks.has(lockKey)) {
+      for (let i = 0; i < 50; i++) {
+        await new Promise(r => setTimeout(r, 100));
+        if (!activeCreationLocks.has(lockKey)) break;
+      }
+      const existing = await Deal.findOne({
+        companyId: req.user.companyId,
+        refNo: cleanRefNo
+      }).populate('customerId');
+
+      if (existing) {
+        return res.status(200).json({
+          ...existing.toObject(),
+          alreadySaved: true,
+          message: `Deal #${existing.dealNo} is already saved!`
+        });
+      }
+    }
+    activeCreationLocks.add(lockKey);
+  }
+
   try {
+    // 2. Idempotency Check: If deal with this refNo was already saved earlier (e.g. network timeout retry), return it!
+    if (cleanRefNo) {
+      const existingDeal = await Deal.findOne({
+        companyId: req.user.companyId,
+        refNo: cleanRefNo
+      }).populate('customerId');
+
+      if (existingDeal) {
+        return res.status(200).json({
+          ...existingDeal.toObject(),
+          alreadySaved: true,
+          message: `Deal #${existingDeal.dealNo} is already saved!`
+        });
+      }
+    }
+
     // Use the client-previewed code if it is a valid, unused 4-char code; otherwise generate one.
     let dealNo = typeof req.body.dealNo === 'string' ? req.body.dealNo.trim().toUpperCase() : '';
     if (!/^[A-Z0-9]{4}$/.test(dealNo) || (await Deal.findOne({ dealNo }).lean())) {
@@ -253,7 +299,7 @@ router.post('/', authMiddleware, async (req, res) => {
     const newDeal = new Deal({
       dealNo,
       dealDate,
-      refNo,
+      refNo: cleanRefNo || refNo,
       customerId,
       items,
       dealAmount: Number(dealAmount),
@@ -306,8 +352,27 @@ router.post('/', authMiddleware, async (req, res) => {
 
     res.status(201).json(newDeal);
   } catch (err) {
+    // 3. Duplicate key fallback (if MongoDB unique index caught a race condition on refNo):
+    if (err.code === 11000 && cleanRefNo && (err.keyPattern?.refNo || String(err.message).includes('refNo'))) {
+      const existingDeal = await Deal.findOne({
+        companyId: req.user.companyId,
+        refNo: cleanRefNo
+      }).populate('customerId');
+
+      if (existingDeal) {
+        return res.status(200).json({
+          ...existingDeal.toObject(),
+          alreadySaved: true,
+          message: `Deal #${existingDeal.dealNo} is already saved!`
+        });
+      }
+    }
     console.error(err);
     res.status(500).json({ message: 'Server error creating deal', error: err.message });
+  } finally {
+    if (lockKey) {
+      activeCreationLocks.delete(lockKey);
+    }
   }
 });
 

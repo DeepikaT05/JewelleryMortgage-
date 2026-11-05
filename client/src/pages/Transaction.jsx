@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import axios from 'axios';
-import { ArrowLeft, Search, Edit3, Plus, X, Printer, Check, ListFilter, Trash2 } from 'lucide-react';
+import { ArrowLeft, Search, Edit3, Plus, X, Printer, Check, ListFilter, Trash2, Loader2 } from 'lucide-react';
 import Toast from '../components/Toast';
 import { formatIndianCurrency } from '../utils/format';
 
@@ -35,6 +35,7 @@ const Transaction = () => {
   // Footer Company / Clock details
   const [companyDetails, setCompanyDetails] = useState(null);
   const [time, setTime] = useState(new Date());
+  const [isSaving, setIsSaving] = useState(false);
 
   const triggerToast = (message, type = 'success') => {
     setToast({ message, type });
@@ -365,10 +366,12 @@ const Transaction = () => {
   };
 
   const handleSaveTran = async () => {
+    if (isSaving) return;
     if (!form.dealId) {
       triggerToast('Please select a Deal reference', 'error');
       return;
     }
+    setIsSaving(true);
     try {
       if (form._id) {
         // UPDATE existing transaction
@@ -386,6 +389,8 @@ const Transaction = () => {
       }
     } catch (err) {
       triggerToast(err.response?.data?.message || 'Error saving transaction', 'error');
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -1361,15 +1366,27 @@ const Transaction = () => {
               <button
                 id="toolbar-save-button"
                 type="button"
+                disabled={isSaving}
                 onClick={handleSaveTran}
                 className={`px-4 py-1.5 rounded-lg text-xs font-bold shadow transition-all flex items-center space-x-1.5 cursor-pointer ${
-                  form._id
-                    ? 'bg-amber-600 hover:bg-amber-500 text-white font-extrabold shadow-amber-600/30 ring-1 ring-amber-400'
-                    : 'bg-primary-600 hover:bg-primary-500 text-white'
+                  isSaving
+                    ? 'opacity-60 cursor-not-allowed bg-slate-700 text-white'
+                    : form._id
+                      ? 'bg-amber-600 hover:bg-amber-500 text-white font-extrabold shadow-amber-600/30 ring-1 ring-amber-400'
+                      : 'bg-primary-600 hover:bg-primary-500 text-white'
                 }`}
               >
-                {form._id && <Edit3 className="h-3.5 w-3.5" />}
-                <span>{form._id ? 'Update Transaction' : 'Save Transaction'}</span>
+                {isSaving ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <span>Saving...</span>
+                  </>
+                ) : (
+                  <>
+                    {form._id && <Edit3 className="h-3.5 w-3.5" />}
+                    <span>{form._id ? 'Update Transaction' : 'Save Transaction'}</span>
+                  </>
+                )}
               </button>
               {form._id && (
                 <button
