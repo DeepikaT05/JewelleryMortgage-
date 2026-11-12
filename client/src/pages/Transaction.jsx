@@ -437,7 +437,10 @@ const Transaction = () => {
   };
 
   // Computed values for display
-  const activeDealInfo = deals.find(d => d._id === form.dealId);
+  const activeDealInfo = deals.find(d => String(d._id) === String(form.dealId?._id || form.dealId))
+    || (typeof form.dealId === 'object' ? form.dealId : null);
+  const activeDealItems = activeDealInfo?.items || [];
+  const activeItemNamesSummary = activeDealItems.map(i => i.itemName).filter(Boolean).join(', ');
   // Total amount = deal amount + cumulative interest (compound.toBePaid)
   const totalInterestAmount = Number(form.compound?.toBePaid || 0);
   const totalAmount = Number(form.dealAmount || 0) + totalInterestAmount;
@@ -563,6 +566,22 @@ const Transaction = () => {
         <div className="my-6 space-y-2 text-sm leading-relaxed font-sans">
           <p>Received with thanks from <span className="font-bold uppercase">{pt.customerId?.name}</span></p>
           <p>Against Gold Loan Deal Reference <span className="font-bold">#{pt.dealId?.dealNo}</span></p>
+          {(() => {
+            const items = pt.dealId?.items || [];
+            if (!items.length) return null;
+            return (
+              <div className="text-xs bg-slate-50 p-2 border border-black/30 rounded font-sans space-y-1">
+                <div className="font-bold uppercase tracking-wider text-[10px] text-gray-700">Mortgaged Items (गहने):</div>
+                <div className="flex flex-wrap gap-2 text-black font-semibold">
+                  {items.map((it, idx) => (
+                    <span key={idx} className="border border-black/20 bg-white px-2 py-0.5 rounded text-xs">
+                      {it.itemName} ({it.pcs || 1} pcs{(it.netWeight || it.grossWeight) ? `, ${it.netWeight || it.grossWeight}g` : ''})
+                    </span>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
           {(pt.remarks || pt.dealId?.remarks) && (
             <p className="text-xs italic bg-slate-100 p-2 border border-slate-300 rounded font-sans">
               <strong>Remarks:</strong> {pt.remarks || pt.dealId?.remarks}
@@ -707,6 +726,12 @@ const Transaction = () => {
               </span>
               <span className="text-slate-400 font-bold">|</span>
               <span className="text-black font-bold">Deal: <strong className="text-black font-mono font-extrabold">#{activeDealInfo?.dealNo || '—'}</strong></span>
+              {activeItemNamesSummary && (
+                <>
+                  <span className="text-slate-400 font-bold">|</span>
+                  <span className="text-black font-bold">Items: <strong className="text-black font-semibold">{activeItemNamesSummary}</strong></span>
+                </>
+              )}
             </div>
             <div className="flex items-center space-x-2.5">
               <span className="text-[11px] text-black font-bold italic">Saving will update this transaction in-place</span>
@@ -909,12 +934,54 @@ const Transaction = () => {
                 className="flex-1 max-w-[210px] py-0.5 px-2 h-7 bg-slate-900 border border-slate-800 rounded-md text-xs text-slate-200 focus:outline-none"
               >
                 <option value="">Select active deal...</option>
-                {dealsToRender.map(d => (
-                  <option key={d._id} value={d._id}>
-                    Deal #{d.dealNo} (₹{formatIndianCurrency(d.dealAmount)})
-                  </option>
-                ))}
+                {dealsToRender.map(d => {
+                  const itmSummary = (d.items || []).map(i => i.itemName).filter(Boolean).join(', ');
+                  return (
+                    <option key={d._id} value={d._id}>
+                      Deal #{d.dealNo} {itmSummary ? `- ${itmSummary} ` : ''}(₹{formatIndianCurrency(d.dealAmount)})
+                    </option>
+                  );
+                })}
               </select>
+            </div>
+
+            {/* Pledged Items (Gahne / Jewellery) */}
+            <div className="flex items-start space-x-2">
+              <label className="w-28 shrink-0 text-amber-400 font-semibold text-[11px] text-left pt-1">
+                Item Name(s):
+              </label>
+              <div className="flex-1 max-w-[210px]">
+                {activeDealItems.length > 0 ? (
+                  <div className="bg-slate-900 border border-amber-500/40 rounded-md p-1.5 space-y-1">
+                    {activeDealItems.map((it, idx) => (
+                      <div
+                        key={idx}
+                        className="flex items-center justify-between text-xs border-b border-slate-800/80 pb-0.5 last:border-b-0 last:pb-0"
+                      >
+                        <div className="font-bold text-amber-300 flex items-center gap-1">
+                          <span className="text-[10px]">📦</span>
+                          <span>{it.itemName}</span>
+                        </div>
+                        <div className="text-[10px] text-slate-300 font-mono">
+                          {it.pcs ? `${it.pcs} pcs` : ''}
+                          {it.pcs && (it.netWeight || it.grossWeight) ? ' • ' : ''}
+                          {(it.netWeight || it.grossWeight) ? `${it.netWeight || it.grossWeight}g` : ''}
+                        </div>
+                      </div>
+                    ))}
+                    {activeDealItems.length > 1 && (
+                      <div className="text-[9px] text-slate-400 font-mono pt-0.5 border-t border-slate-800 flex justify-between">
+                        <span>Total: {activeDealItems.reduce((s, it) => s + (Number(it.pcs) || 1), 0)} pcs</span>
+                        <span>Wt: {activeDealItems.reduce((s, it) => s + (Number(it.netWeight) || Number(it.grossWeight) || 0), 0).toFixed(2)}g</span>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="h-7 py-0.5 px-2 bg-slate-900 border border-slate-800 rounded-md text-xs text-slate-500 italic flex items-center">
+                    {form.dealId ? 'No items specified in deal' : 'Select a deal to view items...'}
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* Remarks / Notes when deal is selected */}
@@ -1553,6 +1620,14 @@ const Transaction = () => {
                           </td>
                           <td className="py-2.5 px-3 font-mono text-sky-400">
                             <div>#{tx.dealId?.dealNo || '—'}</div>
+                            {(() => {
+                              const itms = (tx.dealId?.items || []).map(i => i.itemName).filter(Boolean).join(', ');
+                              return itms ? (
+                                <div className="text-[10px] text-emerald-400 font-sans font-medium mt-0.5 max-w-[180px] truncate" title={itms}>
+                                  📦 {itms}
+                                </div>
+                              ) : null;
+                            })()}
                             {tx.remarks && (
                               <div className="text-[10px] text-amber-300 font-sans italic font-normal mt-0.5 max-w-[180px] truncate" title={tx.remarks}>
                                 💬 {tx.remarks}

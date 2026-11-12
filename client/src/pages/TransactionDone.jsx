@@ -314,6 +314,14 @@ const TransactionDone = () => {
                     </td>
                     <td className="py-3 px-4 font-mono text-slate-300">
                       <div>#{t.dealId?.dealNo || 'N/A'}</div>
+                      {(() => {
+                        const itms = (t.dealId?.items || []).map(i => i.itemName).filter(Boolean).join(', ');
+                        return itms ? (
+                          <div className="text-[10px] text-emerald-400 font-sans font-medium mt-0.5 max-w-[160px] truncate" title={itms}>
+                            📦 {itms}
+                          </div>
+                        ) : null;
+                      })()}
                       {t.remarks && (
                         <div className="text-[10px] text-amber-300 font-sans italic font-normal mt-0.5 max-w-[160px] truncate" title={t.remarks}>
                           💬 {t.remarks}
@@ -402,6 +410,12 @@ const TransactionDone = () => {
                 <div className="text-right font-mono">
                   <p><strong>Date:</strong> {activeReceipt.transaction?.tranDate ? activeReceipt.transaction.tranDate.split('T')[0] : ''}</p>
                   <p><strong>Deal No:</strong> #{activeReceipt.transaction?.dealId?.dealNo || 'N/A'}</p>
+                  {(() => {
+                    const itms = (activeReceipt.transaction?.dealId?.items || []).map(i => i.itemName).filter(Boolean).join(', ');
+                    return itms ? (
+                      <p className="text-[11px] text-emerald-800 font-sans font-medium"><strong>Items:</strong> {itms}</p>
+                    ) : null;
+                  })()}
                 </div>
               </div>
 
