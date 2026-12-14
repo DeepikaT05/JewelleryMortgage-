@@ -10,6 +10,7 @@ const Company = require('../models/Company');
 const TermsAndConditions = require('../models/TermsAndConditions');
 const Counter = require('../models/Counter');
 const authMiddleware = require('../middleware/auth');
+const { checkBackdateRestriction } = require('../utils/backdateGuard');
 
 // Multer storage for item images
 const itemStorage = multer.diskStorage({
@@ -128,6 +129,12 @@ router.get('/copy/:id', authMiddleware, async (req, res) => {
     if (!deal) {
       return res.status(404).json({ message: 'Deal not found' });
     }
+
+    const effectiveDealDate = req.body.dealDate !== undefined ? req.body.dealDate : deal.dealDate;
+    const backdateCheck = checkBackdateRestriction(req.user, effectiveDealDate, 'Deal Date');
+    if (!backdateCheck.allowed) {
+      return res.status(403).json({ message: backdateCheck.message });
+    }
     // Remove identifier fields
     delete deal._id;
     delete deal.dealNo;
@@ -162,6 +169,12 @@ router.get('/:id/print', authMiddleware, async (req, res) => {
       return res.status(404).json({ message: 'Deal not found' });
     }
 
+    const effectiveDealDate = req.body.dealDate !== undefined ? req.body.dealDate : deal.dealDate;
+    const backdateCheck = checkBackdateRestriction(req.user, effectiveDealDate, 'Deal Date');
+    if (!backdateCheck.allowed) {
+      return res.status(403).json({ message: backdateCheck.message });
+    }
+
     const company = await Company.findById(req.user.companyId);
     const terms = await TermsAndConditions.findOne({ companyId: req.user.companyId });
 
@@ -186,6 +199,12 @@ router.get('/:id', authMiddleware, async (req, res) => {
 
     if (!deal) {
       return res.status(404).json({ message: 'Deal not found' });
+    }
+
+    const effectiveDealDate = req.body.dealDate !== undefined ? req.body.dealDate : deal.dealDate;
+    const backdateCheck = checkBackdateRestriction(req.user, effectiveDealDate, 'Deal Date');
+    if (!backdateCheck.allowed) {
+      return res.status(403).json({ message: backdateCheck.message });
     }
     res.json(deal);
   } catch (err) {
@@ -220,6 +239,11 @@ router.post('/', authMiddleware, async (req, res) => {
 
   if (!customerId || !dealAmount || !paidAmount) {
     return res.status(400).json({ message: 'Customer, Deal Amount, and Paid Amount are required fields' });
+  }
+
+  const backdateCheck = checkBackdateRestriction(req.user, dealDate || new Date(), 'Deal Date');
+  if (!backdateCheck.allowed) {
+    return res.status(403).json({ message: backdateCheck.message });
   }
 
   // Validate items and dealAmount
@@ -384,6 +408,12 @@ router.put('/:id', authMiddleware, async (req, res) => {
     const deal = await Deal.findOne({ _id: req.params.id, companyId: req.user.companyId });
     if (!deal) {
       return res.status(404).json({ message: 'Deal not found' });
+    }
+
+    const effectiveDealDate = req.body.dealDate !== undefined ? req.body.dealDate : deal.dealDate;
+    const backdateCheck = checkBackdateRestriction(req.user, effectiveDealDate, 'Deal Date');
+    if (!backdateCheck.allowed) {
+      return res.status(403).json({ message: backdateCheck.message });
     }
 
     // Validate dealAmount does not exceed total estimated value of items

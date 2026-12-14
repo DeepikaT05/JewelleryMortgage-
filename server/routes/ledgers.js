@@ -7,6 +7,7 @@ const Transaction = require('../models/Transaction');
 const Operation = require('../models/Operation');
 const authMiddleware = require('../middleware/auth');
 const { syncDefaultLedgersAndOpenings } = require('../utils/ledgerHelper');
+const { checkBackdateRestriction } = require('../utils/backdateGuard');
 
 // GET /api/ledgers
 router.get('/', authMiddleware, async (req, res) => {
@@ -285,6 +286,10 @@ router.post('/:id/transactions', authMiddleware, async (req, res) => {
   if (!type || !amount) {
     return res.status(400).json({ message: 'Type and Amount are required' });
   }
+  const backdateCheck = checkBackdateRestriction(req.user, date || new Date(), 'Ledger Entry Date');
+  if (!backdateCheck.allowed) {
+    return res.status(403).json({ message: backdateCheck.message });
+  }
   try {
     const tx = new LedgerTransaction({
       accountId: req.params.id,
@@ -308,6 +313,12 @@ router.put('/transactions/:txId', authMiddleware, async (req, res) => {
   try {
     const tx = await LedgerTransaction.findOne({ _id: req.params.txId, companyId: req.user.companyId });
     if (!tx) return res.status(404).json({ message: 'Transaction not found' });
+
+    const effectiveDate = date ? new Date(date) : tx.date;
+    const backdateCheck = checkBackdateRestriction(req.user, effectiveDate, 'Ledger Entry Date');
+    if (!backdateCheck.allowed) {
+      return res.status(403).json({ message: backdateCheck.message });
+    }
 
     if (date) tx.date = new Date(date);
     if (type) tx.type = type;
@@ -339,6 +350,12 @@ router.delete('/transactions/:txId', authMiddleware, async (req, res) => {
   try {
     const tx = await LedgerTransaction.findOne({ _id: req.params.txId, companyId: req.user.companyId });
     if (!tx) return res.status(404).json({ message: 'Transaction not found' });
+
+    const effectiveDate = date ? new Date(date) : tx.date;
+    const backdateCheck = checkBackdateRestriction(req.user, effectiveDate, 'Ledger Entry Date');
+    if (!backdateCheck.allowed) {
+      return res.status(403).json({ message: backdateCheck.message });
+    }
 
     if (tx.refId) {
       const Operation = require('../models/Operation');

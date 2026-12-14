@@ -4,6 +4,7 @@ import axios from 'axios';
 import ConfirmationModal from '../components/ConfirmationModal';
 import Toast from '../components/Toast';
 import { formatIndianCurrency } from '../utils/format';
+import { getMinAllowedDateForCurrentUser } from '../utils/dateGuard';
 import { 
   Plus, 
   Trash2, 
@@ -1517,6 +1518,7 @@ const DealMaster = () => {
               <input
                 type="date"
                 disabled={!isEditMode}
+                min={getMinAllowedDateForCurrentUser()}
                 value={form.dealDate}
                 onChange={(e) => setForm(prev => ({ ...prev, dealDate: e.target.value }))}
                 className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-lg text-sm text-slate-200 focus:outline-none focus:border-primary-500 font-mono disabled:opacity-60"

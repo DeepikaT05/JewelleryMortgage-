@@ -5,6 +5,7 @@ const LedgerAccount = require('../models/LedgerAccount');
 const LedgerTransaction = require('../models/LedgerTransaction');
 const Counter = require('../models/Counter');
 const authMiddleware = require('../middleware/auth');
+const { checkBackdateRestriction } = require('../utils/backdateGuard');
 
 // Helper to ensure default Cash and Bank accounts exist
 const ensureAccounts = async (companyId) => {
@@ -128,6 +129,11 @@ router.post('/contra', authMiddleware, async (req, res) => {
     return res.status(400).json({ message: 'Source and Destination accounts cannot be the same' });
   }
 
+  const backdateCheck = checkBackdateRestriction(req.user, date || new Date(), 'Contra Voucher Date');
+  if (!backdateCheck.allowed) {
+    return res.status(403).json({ message: backdateCheck.message });
+  }
+
   try {
     const fromAcc = await LedgerAccount.findById(fromAccountId);
     const toAcc = await LedgerAccount.findById(toAccountId);
@@ -205,6 +211,11 @@ router.post('/receipt', authMiddleware, async (req, res) => {
     return res.status(400).json({ message: 'Deposit Account and Amount are required' });
   }
 
+  const backdateCheck = checkBackdateRestriction(req.user, date || new Date(), 'Receipt Date');
+  if (!backdateCheck.allowed) {
+    return res.status(403).json({ message: backdateCheck.message });
+  }
+
   try {
     const depositAcc = await LedgerAccount.findById(depositToAccountId);
     if (!depositAcc) {
@@ -265,6 +276,11 @@ router.post('/payment', authMiddleware, async (req, res) => {
 
   if (!paidFromAccountId || !amount) {
     return res.status(400).json({ message: 'Paid From Account and Amount are required' });
+  }
+
+  const backdateCheck = checkBackdateRestriction(req.user, date || new Date(), 'Payment Date');
+  if (!backdateCheck.allowed) {
+    return res.status(403).json({ message: backdateCheck.message });
   }
 
   try {
@@ -331,6 +347,11 @@ router.post('/general', authMiddleware, async (req, res) => {
 
   if (debitAccountId.toString() === creditAccountId.toString()) {
     return res.status(400).json({ message: 'Debit Account and Credit Account cannot be the same' });
+  }
+
+  const backdateCheck = checkBackdateRestriction(req.user, date || new Date(), 'Journal Entry Date');
+  if (!backdateCheck.allowed) {
+    return res.status(403).json({ message: backdateCheck.message });
   }
 
   try {
@@ -443,6 +464,10 @@ router.put('/voucher/:id', authMiddleware, async (req, res) => {
     }
 
     const voucherDate = date ? new Date(date) : op.date;
+    const backdateCheck = checkBackdateRestriction(req.user, voucherDate, 'Voucher Date');
+    if (!backdateCheck.allowed) {
+      return res.status(403).json({ message: backdateCheck.message });
+    }
     const newAmount = amount !== undefined ? Number(amount) : op.amount;
 
     if (op.voucherType === 'receipt') {

@@ -40,7 +40,8 @@ router.post('/login', async (req, res) => {
       userId: user.userId,
       username: user.username,
       role: user.role,
-      companyId: user.companyId
+      companyId: user.companyId,
+      restrictBackdate7Days: Boolean(user.restrictBackdate7Days)
     };
 
     const secret = process.env.JWT_SECRET || 'girvi_secret_key_2026_998811';
@@ -59,7 +60,8 @@ router.post('/login', async (req, res) => {
           name: user.name,
           username: user.username,
           role: user.role,
-          companyId: user.companyId
+          companyId: user.companyId,
+          restrictBackdate7Days: Boolean(user.restrictBackdate7Days)
         }
       });
     });
@@ -72,7 +74,7 @@ router.post('/login', async (req, res) => {
 // @route   POST /api/auth/register
 // @desc    Register a new user (Admin only if any users exist)
 router.post('/register', async (req, res) => {
-  const { name, username, password, role, companyId } = req.body;
+  const { name, username, password, role, companyId, restrictBackdate7Days } = req.body;
 
   if (!name || !username || !password) {
     return res.status(400).json({ message: 'Please enter name, username, and password' });
@@ -102,6 +104,7 @@ router.post('/register', async (req, res) => {
       username,
       role: role || 'operator',
       companyId,
+      restrictBackdate7Days: Boolean(restrictBackdate7Days),
       passwordHash
     });
 
@@ -155,7 +158,7 @@ router.put('/users/:id', authMiddleware, async (req, res) => {
   if (!isPrivileged) {
     return res.status(403).json({ message: 'Admin role required' });
   }
-  const { name, role, companyId, isActive, password } = req.body;
+  const { name, role, companyId, isActive, password, restrictBackdate7Days } = req.body;
   try {
     const user = await User.findById(req.params.id);
     if (!user) return res.status(404).json({ message: 'User not found' });
@@ -170,6 +173,7 @@ router.put('/users/:id', authMiddleware, async (req, res) => {
     }
     
     if (isActive !== undefined) user.isActive = isActive;
+    if (restrictBackdate7Days !== undefined) user.restrictBackdate7Days = Boolean(restrictBackdate7Days);
     
     if (password) {
       const salt = await bcrypt.genSalt(10);
@@ -177,6 +181,10 @@ router.put('/users/:id', authMiddleware, async (req, res) => {
     }
     
     await user.save();
+    try {
+      const { delCache } = require('../utils/redisClient');
+      await delCache(`user:session:${user._id}`);
+    } catch (cacheErr) {}
     res.json({ message: 'User updated successfully', user });
   } catch (err) {
     res.status(500).json({ message: 'Error updating user', error: err.message });

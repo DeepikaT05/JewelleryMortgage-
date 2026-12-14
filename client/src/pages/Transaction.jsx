@@ -4,6 +4,7 @@ import axios from 'axios';
 import { ArrowLeft, Search, Edit3, Plus, X, Printer, Check, ListFilter, Trash2, Loader2 } from 'lucide-react';
 import Toast from '../components/Toast';
 import { formatIndianCurrency } from '../utils/format';
+import { getMinAllowedDateForCurrentUser } from '../utils/dateGuard';
 
 const Transaction = () => {
   const location = useLocation();
@@ -1017,6 +1018,7 @@ const Transaction = () => {
               <div className="flex flex-col flex-1 max-w-[210px]">
                 <input
                   type="date"
+                  min={getMinAllowedDateForCurrentUser()}
                   value={form.tranDate}
                   onChange={(e) => handleTranDateChange(e.target.value)}
                   className="w-full py-0.5 px-2 h-7 bg-slate-900 border border-slate-750 rounded-md text-xs text-slate-100 focus:outline-none focus:border-amber-400"

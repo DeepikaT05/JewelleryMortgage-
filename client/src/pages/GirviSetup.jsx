@@ -22,7 +22,7 @@ const GirviSetup = () => {
   const [usersList, setUsersList] = useState([]);
   const [showUserModal, setShowUserModal] = useState(false);
   const [editingUserId, setEditingUserId] = useState(null);
-  const [userForm, setUserForm] = useState({ name: '', username: '', password: '', role: 'operator', companyId: '', isActive: true });
+  const [userForm, setUserForm] = useState({ name: '', username: '', password: '', role: 'operator', companyId: '', isActive: true, restrictBackdate7Days: false });
 
   // Store Management State
   const [showCompanyModal, setShowCompanyModal] = useState(false);
@@ -258,11 +258,12 @@ const GirviSetup = () => {
         username: userForm.username,
         password: userForm.password,
         role: userForm.role,
-        companyId: userForm.role === 'admin' ? undefined : userForm.companyId
+        companyId: userForm.role === 'admin' ? undefined : userForm.companyId,
+        restrictBackdate7Days: Boolean(userForm.restrictBackdate7Days)
       });
       triggerToast('User created successfully');
       setShowUserModal(false);
-      setUserForm({ name: '', username: '', password: '', role: 'operator', companyId: '', isActive: true });
+      setUserForm({ name: '', username: '', password: '', role: 'operator', companyId: '', isActive: true, restrictBackdate7Days: false });
       fetchUsers();
     } catch (err) {
       triggerToast(err.response?.data?.message || 'Error creating user', 'error');
@@ -277,12 +278,13 @@ const GirviSetup = () => {
         role: userForm.role,
         companyId: userForm.role === 'admin' ? undefined : userForm.companyId,
         isActive: userForm.isActive,
-        password: userForm.password || undefined
+        password: userForm.password || undefined,
+        restrictBackdate7Days: Boolean(userForm.restrictBackdate7Days)
       });
       triggerToast('User updated successfully');
       setShowUserModal(false);
       setEditingUserId(null);
-      setUserForm({ name: '', username: '', password: '', role: 'operator', companyId: '', isActive: true });
+      setUserForm({ name: '', username: '', password: '', role: 'operator', companyId: '', isActive: true, restrictBackdate7Days: false });
       fetchUsers();
     } catch (err) {
       triggerToast(err.response?.data?.message || 'Error updating user', 'error');
@@ -921,7 +923,7 @@ const GirviSetup = () => {
               <button
                 onClick={() => {
                   setEditingUserId(null);
-                  setUserForm({ name: '', username: '', password: '', role: 'operator', companyId: companies[0]?._id || '', isActive: true });
+                  setUserForm({ name: '', username: '', password: '', role: 'operator', companyId: companies[0]?._id || '', isActive: true, restrictBackdate7Days: false });
                   setShowUserModal(true);
                 }}
                 className="px-4 py-2 bg-primary-600 hover:bg-primary-500 text-white text-xs font-semibold rounded-lg shadow-md"
@@ -938,6 +940,7 @@ const GirviSetup = () => {
                     <th className="py-3 px-4">Username</th>
                     <th className="py-3 px-4 font-mono">Role</th>
                     <th className="py-3 px-4">Scope Store / Company</th>
+                    <th className="py-3 px-4 text-center">Permissions</th>
                     <th className="py-3 px-4 text-center">Status</th>
                     <th className="py-3 px-4 text-center">Actions</th>
                   </tr>
@@ -945,7 +948,7 @@ const GirviSetup = () => {
                 <tbody className="divide-y divide-slate-850 text-xs text-slate-300">
                   {usersList.length === 0 ? (
                     <tr>
-                      <td colSpan="6" className="py-4 text-center text-slate-500 italic">No users found.</td>
+                      <td colSpan="7" className="py-4 text-center text-slate-500 italic">No users found.</td>
                     </tr>
                   ) : (
                     usersList.map(u => (
@@ -954,6 +957,17 @@ const GirviSetup = () => {
                         <td className="py-3 px-4 font-mono">{u.username}</td>
                         <td className="py-3 px-4 uppercase text-[10px] text-primary-400 font-bold">{u.role}</td>
                         <td className="py-3 px-4 text-slate-400">{u.companyId?.name || 'ALL STORES (Global)'}</td>
+                        <td className="py-3 px-4 text-center">
+                          {u.restrictBackdate7Days ? (
+                            <span className="px-2 py-0.5 rounded text-[9px] font-bold bg-amber-950/60 text-amber-300 border border-amber-500/30">
+                              7-Day Backdate Lock
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded text-[9px] font-medium bg-slate-900 text-slate-400 border border-slate-800">
+                              All Dates Allowed
+                            </span>
+                          )}
+                        </td>
                         <td className="py-3 px-4 text-center">
                           <span className={`px-2 py-0.5 rounded text-[9px] font-bold ${
                             u.isActive ? 'bg-emerald-950/50 text-emerald-400 border border-emerald-500/20' : 'bg-rose-950/50 text-rose-455 border border-rose-500/20'
@@ -972,7 +986,8 @@ const GirviSetup = () => {
                                   password: '',
                                   role: u.role,
                                   companyId: u.companyId?._id || companies[0]?._id || '',
-                                  isActive: u.isActive
+                                  isActive: u.isActive,
+                                  restrictBackdate7Days: Boolean(u.restrictBackdate7Days)
                                 });
                                 setShowUserModal(true);
                               }}
@@ -1077,6 +1092,27 @@ const GirviSetup = () => {
                           </select>
                         </div>
                       )}
+                    </div>
+
+                    {/* Backdate Permission */}
+                    <div className="p-3 bg-amber-950/20 border border-amber-500/30 rounded-lg space-y-1">
+                      <label htmlFor="restrictBackdate7Days" className="flex items-start space-x-2.5 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          id="restrictBackdate7Days"
+                          checked={Boolean(userForm.restrictBackdate7Days)}
+                          onChange={(e) => setUserForm({ ...userForm, restrictBackdate7Days: e.target.checked })}
+                          className="accent-amber-500 rounded h-4 w-4 mt-0.5 shrink-0"
+                        />
+                        <div>
+                          <span className="text-amber-300 font-bold block">
+                            Restrict 7-Day Backdate Entry
+                          </span>
+                          <span className="text-[10px] text-slate-400 block leading-tight mt-0.5">
+                            If enabled, this user cannot create or edit deals, transactions, or vouchers dated 7 or more days in the past.
+                          </span>
+                        </div>
+                      </label>
                     </div>
 
                     {editingUserId && (

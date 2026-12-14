@@ -7,6 +7,7 @@ const Deal = require('../models/Deal');
 const Counter = require('../models/Counter');
 const authMiddleware = require('../middleware/auth');
 const { calculateInterest } = require('../utils/calculations');
+const { checkBackdateRestriction } = require('../utils/backdateGuard');
 
 // ==========================================
 // 1. SUPPLIER CRUD
@@ -176,6 +177,10 @@ router.get('/deals', authMiddleware, async (req, res) => {
 
 router.post('/deals', authMiddleware, async (req, res) => {
   try {
+    const backdateCheck = checkBackdateRestriction(req.user, req.body.dealDate || new Date(), 'Supplier Deal Date');
+    if (!backdateCheck.allowed) {
+      return res.status(403).json({ message: backdateCheck.message });
+    }
     // Generate Deal number if not provided
     const currentYear = new Date().getFullYear();
     const currentYearShort = String(currentYear).slice(-2);
@@ -208,6 +213,12 @@ router.put('/deals/:id', authMiddleware, async (req, res) => {
   try {
     const deal = await SupplierDeal.findOne({ _id: req.params.id, companyId: req.user.companyId });
     if (!deal) return res.status(404).json({ message: 'Supplier deal not found' });
+
+    const effectiveDealDate = req.body.dealDate !== undefined ? req.body.dealDate : deal.dealDate;
+    const backdateCheck = checkBackdateRestriction(req.user, effectiveDealDate, 'Supplier Deal Date');
+    if (!backdateCheck.allowed) {
+      return res.status(403).json({ message: backdateCheck.message });
+    }
     
     Object.assign(deal, req.body);
     await deal.save();
@@ -310,6 +321,11 @@ router.post('/transactions', authMiddleware, async (req, res) => {
   } = req.body;
 
   try {
+    const backdateCheck = checkBackdateRestriction(req.user, tranDate || new Date(), 'Supplier Transaction Date');
+    if (!backdateCheck.allowed) {
+      return res.status(403).json({ message: backdateCheck.message });
+    }
+
     const deal = await SupplierDeal.findById(dealId);
     if (!deal) return res.status(404).json({ message: 'Supplier deal not found' });
 

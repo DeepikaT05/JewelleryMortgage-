@@ -46,7 +46,8 @@ const authMiddleware = async (req, res, next) => {
       userId: user.userId,
       username: user.username,
       role: user.role,
-      companyId: user.companyId
+      companyId: user.companyId,
+      restrictBackdate7Days: Boolean(user.restrictBackdate7Days)
     };
 
     // Cache in Redis for 24 hours

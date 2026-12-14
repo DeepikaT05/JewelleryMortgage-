@@ -8,6 +8,7 @@ const UserSchema = new mongoose.Schema({
   role: { type: String, enum: ['super admin', 'admin', 'manager', 'operator'], default: 'operator' },
   companyId: { type: mongoose.Schema.Types.ObjectId, ref: 'Company' },
   isActive: { type: Boolean, default: true },
+  restrictBackdate7Days: { type: Boolean, default: false },
   createdAt: { type: Date, default: Date.now }
 });
 

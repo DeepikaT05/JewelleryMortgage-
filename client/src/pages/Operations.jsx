@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import { formatIndianCurrency } from '../utils/format';
+import { getMinAllowedDateForCurrentUser } from '../utils/dateGuard';
 import Toast from '../components/Toast';
 import {
   ArrowRightLeft,
@@ -511,6 +512,7 @@ const Operations = () => {
                 <label className="text-xs text-slate-400 font-semibold block mb-1">Transfer Date *</label>
                 <input
                   type="date"
+                  min={getMinAllowedDateForCurrentUser()}
                   value={contraForm.date}
                   onChange={e => setContraForm({ ...contraForm, date: e.target.value })}
                   className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-100 font-mono focus:outline-none focus:border-amber-500"
@@ -724,6 +726,7 @@ const Operations = () => {
                 <label className="text-xs text-slate-400 font-semibold block mb-1">Receipt Date *</label>
                 <input
                   type="date"
+                  min={getMinAllowedDateForCurrentUser()}
                   value={receiptForm.date}
                   onChange={e => setReceiptForm({ ...receiptForm, date: e.target.value })}
                   className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-100 font-mono focus:outline-none focus:border-emerald-500"
@@ -1024,6 +1027,7 @@ const Operations = () => {
                 <label className="text-xs text-slate-400 font-semibold block mb-1">Payment Date *</label>
                 <input
                   type="date"
+                  min={getMinAllowedDateForCurrentUser()}
                   value={paymentForm.date}
                   onChange={e => setPaymentForm({ ...paymentForm, date: e.target.value })}
                   className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-100 font-mono focus:outline-none focus:border-rose-500"
@@ -1175,6 +1179,7 @@ const Operations = () => {
                 <label className="text-xs text-slate-400 font-semibold block mb-1">Journal Date *</label>
                 <input
                   type="date"
+                  min={getMinAllowedDateForCurrentUser()}
                   value={generalForm.date}
                   onChange={e => setGeneralForm({ ...generalForm, date: e.target.value })}
                   className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-100 font-mono focus:outline-none focus:border-sky-500"
