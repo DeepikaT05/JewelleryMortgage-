@@ -500,7 +500,7 @@ export default function App() {
       localStorage.setItem('sa_token', r.data.token);
       setPage('dashboard'); loadStats();
     } catch (e) {
-      setErr(e.response?.data?.message || 'Invalid credentials');
+      setErr(e.response?.data?.message || (e.request ? 'Network error: Unable to reach server' : 'Invalid credentials'));
     } finally { setLoading(false); }
   };
 
