@@ -49,6 +49,47 @@ const fmtDDMMYYYY = (d) => {
   return `${dd}/${mm}/${yyyy}`;
 };
 
+const ROKAD_LABELS = {
+  hi: {
+    reportTitle: "दैनिक समापन रिपोर्ट (रोकड़)",
+    dateFrom: "दिनांक से",
+    dateTo: "तक",
+    amt: "रकम",
+    opeBala: "प्रारंभिक शेष (Opening Balance)",
+    rahanJama: "रहन खाते जमा (लेनदेन)",
+    noRahanJama: "कोई मूलधन जमा नहीं",
+    rahanJamaTotal: "रहन खाते का कुल",
+    byajJama: "ब्याज खाते जमा",
+    noByajJama: "कोई ब्याज जमा नहीं",
+    byajTotal: "ब्याज कुल",
+    total: "कुल योग",
+    rahanName: "रहन खाते नाम (सौदे / डील)",
+    noDeals: "कोई नया सौदा नहीं",
+    rahanNameTotal: "रहन खाते नाम का कुल",
+    closingBal: "अंतिम शेष (Closing Balance)",
+    rightBalanceTotal: "कुल योग (डील + अंतिम शेष)"
+  },
+  en: {
+    reportTitle: "DAY END REPORT",
+    dateFrom: "DATE FROM",
+    dateTo: "TO",
+    amt: "AMT",
+    opeBala: "OPE BALA (Opening Balance)",
+    rahanJama: "RAHAN KHATE JAMA (Transactions)",
+    noRahanJama: "${L.noRahanJama}",
+    rahanJamaTotal: "RAHAN KHATE KA TOTAL",
+    byajJama: "BYAJ KHATE JAMA (Interest)",
+    noByajJama: "${L.noByajJama}",
+    byajTotal: "BYAJ TOTAL",
+    total: "TOTAL",
+    rahanName: "RAHAN KHATE NAME (Deals)",
+    noDeals: "${L.noDeals}",
+    rahanNameTotal: "RAHAN KHATE NAME KA TOTAL",
+    closingBal: "CLOSING BAL",
+    rightBalanceTotal: "TOTAL (Deals + Closing Bal)"
+  }
+};
+
 const buildRokadData = (report) => {
   const rows = report?.rows || [];
   const openingBalance = Number(report?.openingBalance || 0);
@@ -101,6 +142,8 @@ const DayReport = () => {
   // Preview & Export states
   const [isPreviewMode, setIsPreviewMode] = useState(false);
   const [downloadingPDF, setDownloadingPDF] = useState(false);
+  const [reportLang, setReportLang] = useState("hi"); // "hi" (default) | "en"
+  const [exportPromptAction, setExportPromptAction] = useState(null); // null | "pdf" | "print"
 
   useEffect(() => {
     // Preload html2pdf library
@@ -193,7 +236,8 @@ const DayReport = () => {
     ${r.itemSummary ? `<div style="font-size:9.5px;color:#78350f;font-weight:600;margin-top:1px;">${r.itemSummary}</div>` : ""}
   `;
 
-  const buildRokadPrintHtml = () => {
+  const buildRokadPrintHtml = (lang = reportLang) => {
+    const L = ROKAD_LABELS[lang] || ROKAD_LABELS.hi;
     const compName = companyDetails?.name || "JEWELLERY MORTGAGE STORE";
     const compAddr = companyDetails?.address || "";
     const compPhone = companyDetails?.mobile || companyDetails?.phone || "";
@@ -229,7 +273,7 @@ const DayReport = () => {
       <!DOCTYPE html>
       <html>
         <head>
-          <title>Day End Report - ${fromStr} to ${toStr}</title>
+          <title>${L.reportTitle} - ${fromStr} to ${toStr}</title>
           <style>
             * { box-sizing: border-box; margin: 0; padding: 0; }
             body { font-family: Arial, sans-serif; padding: 16px; color: #000; font-size: 11px; }
@@ -253,56 +297,56 @@ const DayReport = () => {
             <div class="company">${compName}</div>
             <div style="font-size:10px;color:#333;">${compAddr} ${compPhone ? "| Ph: " + compPhone : ""}</div>
           </div>
-          <div class="date-bar">DAY END REPORT &nbsp;|&nbsp; DATE FROM : ${fromStr} &nbsp;&nbsp; TO : ${toStr}</div>
+          <div class="date-bar">${L.reportTitle} &nbsp;|&nbsp; ${L.dateFrom} : ${fromStr} &nbsp;&nbsp; ${L.dateTo} : ${toStr}</div>
           <div class="rokad-wrap">
             <div class="rokad-col rokad-col-left">
               <table class="inner">
                 <tr class="sub-tot">
                   <td class="amt">${formatIndianCurrency(rokad.openingBalance)}</td>
-                  <td>OPE BALA (Opening Balance)</td>
+                  <td>${L.opeBala}</td>
                 </tr>
                 <tr class="sec-hdr">
-                  <td class="amt">AMT</td>
-                  <td>RAHAN KHATE JAMA (Transactions)</td>
+                  <td class="amt">${L.amt}</td>
+                  <td>${L.rahanJama}</td>
                 </tr>
                 ${rahanHtml}
                 <tr class="sub-tot">
                   <td class="amt">${formatIndianCurrency(rokad.rahanJamaTotal)}</td>
-                  <td>RAHAN KHATE KA TOTAL</td>
+                  <td>${L.rahanJamaTotal}</td>
                 </tr>
                 <tr class="sec-hdr">
-                  <td class="amt">AMT</td>
-                  <td>BYAJ KHATE JAMA (Interest)</td>
+                  <td class="amt">${L.amt}</td>
+                  <td>${L.byajJama}</td>
                 </tr>
                 ${byajHtml}
                 <tr class="sub-tot">
                   <td class="amt">${formatIndianCurrency(rokad.byajJamaTotal)}</td>
-                  <td>BYAJ TOTAL</td>
+                  <td>${L.byajTotal}</td>
                 </tr>
                 <tr class="grand-row">
                   <td class="amt">${formatIndianCurrency(rokad.leftTotal)}</td>
-                  <td>TOTAL</td>
+                  <td>${L.total}</td>
                 </tr>
               </table>
             </div>
             <div class="rokad-col">
               <table class="inner">
                 <tr class="sec-hdr">
-                  <td class="amt">AMT</td>
-                  <td>RAHAN KHATE NAME (Deals)</td>
+                  <td class="amt">${L.amt}</td>
+                  <td>${L.rahanName}</td>
                 </tr>
                 ${dealsHtml}
                 <tr class="sub-tot">
                   <td class="amt">${formatIndianCurrency(rokad.dealOutTotal)}</td>
-                  <td>RAHAN KHATE NAME KA TOTAL</td>
+                  <td>${L.rahanNameTotal}</td>
                 </tr>
                 <tr class="grand-row">
                   <td class="amt">${formatIndianCurrency(rokad.closingBalance)}</td>
-                  <td>CLOSING BAL</td>
+                  <td>${L.closingBal}</td>
                 </tr>
                 <tr class="sub-tot">
                   <td class="amt">${formatIndianCurrency(rokad.rightBalancingTotal)}</td>
-                  <td>TOTAL (Deals + Closing Bal)</td>
+                  <td>${L.rightBalanceTotal}</td>
                 </tr>
               </table>
             </div>
@@ -313,14 +357,15 @@ const DayReport = () => {
   };
 
   // Dedicated Print window/dialog trigger for 100% device compatibility
-  const handleDirectPrint = () => {
+  const executePrintWithLang = (chosenLang) => {
+    setReportLang(chosenLang);
     if (!report) {
       window.print();
       return;
     }
     const printWin = window.open("", "_blank");
     if (printWin) {
-      printWin.document.write(buildRokadPrintHtml());
+      printWin.document.write(buildRokadPrintHtml(chosenLang));
       printWin.document.close();
       setTimeout(() => {
         printWin.focus();
@@ -332,15 +377,25 @@ const DayReport = () => {
   };
 
   // Reliable PDF Export with Blob file fallback
+  const handleDirectPrint = () => {
+    setExportPromptAction("print");
+  };
+
   const handleDownloadPDF = () => {
-    const element = document.getElementById("report-pdf-document");
-    if (!element) return;
-    setDownloadingPDF(true);
+    setExportPromptAction("pdf");
+  };
 
-    const cleanFileName = `DayEndReport_${fromToDates.from}_to_${fromToDates.to}`.replace(/[^a-zA-Z0-9_-]/g, "_");
+  const executePdfWithLang = (chosenLang) => {
+    setReportLang(chosenLang);
+    setTimeout(() => {
+      const element = document.getElementById("report-pdf-document");
+      if (!element) return;
+      setDownloadingPDF(true);
 
-    const downloadBlob = () => {
-      const htmlContent = buildRokadPrintHtml();
+      const cleanFileName = `DayEndReport_${chosenLang}_${fromToDates.from}_to_${fromToDates.to}`.replace(/[^a-zA-Z0-9_-]/g, "_");
+
+      const downloadBlob = () => {
+        const htmlContent = buildRokadPrintHtml(chosenLang);
       const blob = new Blob([htmlContent], { type: "text/html" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -389,6 +444,7 @@ const DayReport = () => {
       };
       document.body.appendChild(script);
     }
+    }, 80);
   };
 
   // If Preview Mode is active, render responsive document view with Back, Cancel & Download buttons
@@ -419,6 +475,22 @@ const DayReport = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center bg-slate-950 border border-slate-700 rounded-xl p-0.5 text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => setReportLang("hi")}
+                className={`px-3 py-1.5 rounded-lg transition-all ${reportLang === "hi" ? "bg-amber-500 text-slate-950" : "text-slate-300 hover:text-white"}`}
+              >
+                हिंदी
+              </button>
+              <button
+                type="button"
+                onClick={() => setReportLang("en")}
+                className={`px-3 py-1.5 rounded-lg transition-all ${reportLang === "en" ? "bg-amber-500 text-slate-950" : "text-slate-300 hover:text-white"}`}
+              >
+                English
+              </button>
+            </div>
             <button
               onClick={handleDownloadPDF}
               disabled={downloadingPDF}
@@ -460,7 +532,7 @@ const DayReport = () => {
 
             {/* DATE FROM ... TO ... Bar */}
             <div className="text-center font-extrabold text-xs sm:text-sm bg-gray-100 border border-black py-1.5 px-3 tracking-wide">
-              DAY END REPORT &nbsp;|&nbsp; DATE FROM : <span className="font-mono">{fmtDDMMYYYY(fromToDates.from)}</span> &nbsp;&nbsp; TO : <span className="font-mono">{fmtDDMMYYYY(fromToDates.to)}</span>
+              {(ROKAD_LABELS[reportLang] || ROKAD_LABELS.hi).reportTitle} &nbsp;|&nbsp; {(ROKAD_LABELS[reportLang] || ROKAD_LABELS.hi).dateFrom} : <span className="font-mono">{fmtDDMMYYYY(fromToDates.from)}</span> &nbsp;&nbsp; {(ROKAD_LABELS[reportLang] || ROKAD_LABELS.hi).dateTo} : <span className="font-mono">{fmtDDMMYYYY(fromToDates.to)}</span>
             </div>
 
             {/* 2-Column Rokad Table: Left = Transactions (Jama), Right = Deals (Name) */}
@@ -496,16 +568,16 @@ const DayReport = () => {
                       <tbody>
                         <tr className="bg-gray-50 font-extrabold border-b border-black">
                           <td className="w-[28%] text-right font-mono p-1.5 border-r border-gray-300">₹{formatIndianCurrency(rokad.openingBalance)}</td>
-                          <td className="p-1.5 uppercase">OPE BALA (Opening Balance)</td>
+                          <td className="p-1.5 uppercase">{L.opeBala}</td>
                         </tr>
                         <tr className="bg-gray-200 font-extrabold border-b border-black text-[10px]">
-                          <td className="text-right font-mono p-1 border-r border-gray-400">AMT</td>
-                          <td className="p-1 uppercase">RAHAN KHATE JAMA (Transactions)</td>
+                          <td className="text-right font-mono p-1 border-r border-gray-400">{L.amt}</td>
+                          <td className="p-1 uppercase">{L.rahanJama}</td>
                         </tr>
                         {rokad.rahanJamaRows.length === 0 ? (
                           <tr className="border-b border-gray-300">
                             <td className="text-right font-mono p-1.5 border-r border-gray-300">0.00</td>
-                            <td className="p-1.5 italic text-gray-500">No Principal Jama</td>
+                            <td className="p-1.5 italic text-gray-500">{L.noRahanJama}</td>
                           </tr>
                         ) : (
                           rokad.rahanJamaRows.map((r, i) => (
@@ -517,16 +589,16 @@ const DayReport = () => {
                         )}
                         <tr className="bg-gray-50 font-extrabold border-t border-b border-black">
                           <td className="text-right font-mono p-1.5 border-r border-gray-300">₹{formatIndianCurrency(rokad.rahanJamaTotal)}</td>
-                          <td className="p-1.5 uppercase">RAHAN KHATE KA TOTAL</td>
+                          <td className="p-1.5 uppercase">{L.rahanJamaTotal}</td>
                         </tr>
                         <tr className="bg-gray-200 font-extrabold border-b border-black text-[10px]">
-                          <td className="text-right font-mono p-1 border-r border-gray-400">AMT</td>
-                          <td className="p-1 uppercase">BYAJ KHATE JAMA (Interest)</td>
+                          <td className="text-right font-mono p-1 border-r border-gray-400">{L.amt}</td>
+                          <td className="p-1 uppercase">{L.byajJama}</td>
                         </tr>
                         {rokad.byajJamaRows.length === 0 ? (
                           <tr className="border-b border-gray-300">
                             <td className="text-right font-mono p-1.5 border-r border-gray-300">0.00</td>
-                            <td className="p-1.5 italic text-gray-500">No Byaj Jama</td>
+                            <td className="p-1.5 italic text-gray-500">{L.noByajJama}</td>
                           </tr>
                         ) : (
                           rokad.byajJamaRows.map((r, i) => (
@@ -538,7 +610,7 @@ const DayReport = () => {
                         )}
                         <tr className="bg-gray-50 font-extrabold border-t border-b border-black">
                           <td className="text-right font-mono p-1.5 border-r border-gray-300">₹{formatIndianCurrency(rokad.byajJamaTotal)}</td>
-                          <td className="p-1.5 uppercase">BYAJ TOTAL</td>
+                          <td className="p-1.5 uppercase">{L.byajTotal}</td>
                         </tr>
                       </tbody>
                     </table>
@@ -546,7 +618,7 @@ const DayReport = () => {
                       <tbody>
                         <tr className="bg-amber-100 font-black border-t-2 border-black">
                           <td className="w-[28%] text-right font-mono p-2 border-r border-gray-400">₹{formatIndianCurrency(rokad.leftTotal)}</td>
-                          <td className="p-2 uppercase">TOTAL</td>
+                          <td className="p-2 uppercase">{L.total}</td>
                         </tr>
                       </tbody>
                     </table>
@@ -557,13 +629,13 @@ const DayReport = () => {
                     <table className="w-full border-collapse text-[10.5px]">
                       <tbody>
                         <tr className="bg-gray-200 font-extrabold border-b border-black text-[10px]">
-                          <td className="w-[28%] text-right font-mono p-1 border-r border-gray-400">AMT</td>
-                          <td className="p-1 uppercase">RAHAN KHATE NAME (Deals)</td>
+                          <td className="w-[28%] text-right font-mono p-1 border-r border-gray-400">{L.amt}</td>
+                          <td className="p-1 uppercase">{L.rahanName}</td>
                         </tr>
                         {rokad.dealOutRows.length === 0 ? (
                           <tr className="border-b border-gray-300">
                             <td className="text-right font-mono p-1.5 border-r border-gray-300">0.00</td>
-                            <td className="p-1.5 italic text-gray-500">No Deals Issued</td>
+                            <td className="p-1.5 italic text-gray-500">{L.noDeals}</td>
                           </tr>
                         ) : (
                           rokad.dealOutRows.map((r, i) => (
@@ -579,15 +651,15 @@ const DayReport = () => {
                       <tbody>
                         <tr className="bg-gray-50 font-extrabold border-t border-b border-black">
                           <td className="w-[28%] text-right font-mono p-1.5 border-r border-gray-300">₹{formatIndianCurrency(rokad.dealOutTotal)}</td>
-                          <td className="p-1.5 uppercase">RAHAN KHATE NAME KA TOTAL</td>
+                          <td className="p-1.5 uppercase">{L.rahanNameTotal}</td>
                         </tr>
                         <tr className="bg-amber-100 font-black border-b border-black text-[11px]">
                           <td className="text-right font-mono p-2 border-r border-gray-400">₹{formatIndianCurrency(rokad.closingBalance)}</td>
-                          <td className="p-2 uppercase">CLOSING BAL</td>
+                          <td className="p-2 uppercase">{L.closingBal}</td>
                         </tr>
                         <tr className="bg-gray-100 font-extrabold">
                           <td className="text-right font-mono p-1.5 border-r border-gray-300">₹{formatIndianCurrency(rokad.rightBalancingTotal)}</td>
-                          <td className="p-1.5 uppercase text-[10px]">TOTAL (Deals + Closing Bal)</td>
+                          <td className="p-1.5 uppercase text-[10px]">{L.rightBalanceTotal}</td>
                         </tr>
                       </tbody>
                     </table>
@@ -597,6 +669,54 @@ const DayReport = () => {
             })()}
           </div>
         </div>
+        
+      {/* Export Language Prompt Modal */}
+      {exportPromptAction && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 no-print">
+          <div className="bg-slate-900 border-2 border-amber-500/70 rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4 text-center">
+            <h3 className="text-sm font-black text-amber-400 uppercase tracking-wider">
+              Export Language Chunein
+            </h3>
+            <p className="text-xs text-slate-300">
+              Report kis bhasha mein {exportPromptAction === "pdf" ? "PDF Download" : "Print"} karna hai?
+            </p>
+            <div className="grid grid-cols-2 gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  const act = exportPromptAction;
+                  setExportPromptAction(null);
+                  if (act === "pdf") executePdfWithLang("hi");
+                  else executePrintWithLang("hi");
+                }}
+                className="py-2.5 px-4 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black rounded-xl text-xs shadow cursor-pointer"
+              >
+                हिंदी (Default)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const act = exportPromptAction;
+                  setExportPromptAction(null);
+                  if (act === "pdf") executePdfWithLang("en");
+                  else executePrintWithLang("en");
+                }}
+                className="py-2.5 px-4 bg-slate-800 hover:bg-slate-700 text-white border border-slate-600 font-black rounded-xl text-xs shadow cursor-pointer"
+              >
+                English
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => setExportPromptAction(null)}
+              className="text-[11px] text-slate-400 hover:text-white underline cursor-pointer"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
       </div>
     );
   }
@@ -720,6 +840,26 @@ const DayReport = () => {
             </>
           )}
 
+          <div>
+            <label className="block text-slate-400 font-semibold mb-1.5 text-xs">Language (भाषा):</label>
+            <div className="flex items-center bg-slate-900 border border-slate-800 rounded-lg p-0.5 text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => setReportLang("hi")}
+                className={`px-3 py-1.5 rounded-md transition-all ${reportLang === "hi" ? "bg-amber-500 text-slate-950" : "text-slate-400 hover:text-white"}`}
+              >
+                हिंदी (Default)
+              </button>
+              <button
+                type="button"
+                onClick={() => setReportLang("en")}
+                className={`px-3 py-1.5 rounded-md transition-all ${reportLang === "en" ? "bg-amber-500 text-slate-950" : "text-slate-400 hover:text-white"}`}
+              >
+                English
+              </button>
+            </div>
+          </div>
+
           <button
             onClick={fetchReport}
             disabled={loading}
@@ -793,6 +933,7 @@ const DayReport = () => {
           {/* 2-Column Rokad View (Left: Transactions Jama, Right: Deals Name) */}
           {(() => {
             const rokad = buildRokadData(report);
+            const L = ROKAD_LABELS[reportLang] || ROKAD_LABELS.hi;
             const renderPartyDark = (r, isDeal = false) => (
               <div>
                 <div className="font-bold text-slate-100">
@@ -818,7 +959,7 @@ const DayReport = () => {
             return (
               <div className="space-y-2">
                 <div className="text-center font-extrabold text-xs bg-slate-900 border border-slate-700 text-amber-300 py-2 px-3 rounded-xl tracking-wide">
-                  DATE FROM : <span className="font-mono text-white">{fmtDDMMYYYY(fromToDates.from)}</span> &nbsp;&nbsp; TO : <span className="font-mono text-white">{fmtDDMMYYYY(fromToDates.to)}</span>
+                  {L.reportTitle} &nbsp;|&nbsp; {L.dateFrom} : <span className="font-mono text-white">{fmtDDMMYYYY(fromToDates.from)}</span> &nbsp;&nbsp; {L.dateTo} : <span className="font-mono text-white">{fmtDDMMYYYY(fromToDates.to)}</span>
                 </div>
                 <div className="grid grid-cols-1 lg:grid-cols-2 border border-slate-800 rounded-xl overflow-hidden bg-slate-950">
                   {/* LEFT SIDE: TRANSACTIONS (JAMA) */}
@@ -827,16 +968,16 @@ const DayReport = () => {
                       <tbody>
                         <tr className="bg-slate-900/80 font-extrabold border-b border-slate-800">
                           <td className="w-[28%] text-right font-mono p-2.5 border-r border-slate-800 text-slate-100">₹{formatIndianCurrency(rokad.openingBalance)}</td>
-                          <td className="p-2.5 uppercase text-slate-200">OPE BALA (Opening Balance)</td>
+                          <td className="p-2.5 uppercase text-slate-200">{L.opeBala}</td>
                         </tr>
                         <tr className="bg-emerald-950/40 font-extrabold border-b border-slate-800 text-[11px] text-emerald-300">
-                          <td className="text-right font-mono p-2 border-r border-slate-800">AMT</td>
-                          <td className="p-2 uppercase">RAHAN KHATE JAMA (Transactions)</td>
+                          <td className="text-right font-mono p-2 border-r border-slate-800">{L.amt}</td>
+                          <td className="p-2 uppercase">{L.rahanJama}</td>
                         </tr>
                         {rokad.rahanJamaRows.length === 0 ? (
                           <tr className="border-b border-slate-900">
                             <td className="text-right font-mono p-2.5 border-r border-slate-800 text-slate-500">0.00</td>
-                            <td className="p-2.5 italic text-slate-500">No Principal Jama</td>
+                            <td className="p-2.5 italic text-slate-500">{L.noRahanJama}</td>
                           </tr>
                         ) : (
                           rokad.rahanJamaRows.map((r, i) => (
@@ -848,16 +989,16 @@ const DayReport = () => {
                         )}
                         <tr className="bg-slate-900/70 font-extrabold border-t border-b border-slate-800">
                           <td className="text-right font-mono p-2.5 border-r border-slate-800 text-emerald-300">₹{formatIndianCurrency(rokad.rahanJamaTotal)}</td>
-                          <td className="p-2.5 uppercase text-slate-200">RAHAN KHATE KA TOTAL</td>
+                          <td className="p-2.5 uppercase text-slate-200">{L.rahanJamaTotal}</td>
                         </tr>
                         <tr className="bg-emerald-950/40 font-extrabold border-b border-slate-800 text-[11px] text-emerald-300">
-                          <td className="text-right font-mono p-2 border-r border-slate-800">AMT</td>
-                          <td className="p-2 uppercase">BYAJ KHATE JAMA (Interest)</td>
+                          <td className="text-right font-mono p-2 border-r border-slate-800">{L.amt}</td>
+                          <td className="p-2 uppercase">{L.byajJama}</td>
                         </tr>
                         {rokad.byajJamaRows.length === 0 ? (
                           <tr className="border-b border-slate-900">
                             <td className="text-right font-mono p-2.5 border-r border-slate-800 text-slate-500">0.00</td>
-                            <td className="p-2.5 italic text-slate-500">No Byaj Jama</td>
+                            <td className="p-2.5 italic text-slate-500">{L.noByajJama}</td>
                           </tr>
                         ) : (
                           rokad.byajJamaRows.map((r, i) => (
@@ -869,7 +1010,7 @@ const DayReport = () => {
                         )}
                         <tr className="bg-slate-900/70 font-extrabold border-t border-b border-slate-800">
                           <td className="text-right font-mono p-2.5 border-r border-slate-800 text-primary-300">₹{formatIndianCurrency(rokad.byajJamaTotal)}</td>
-                          <td className="p-2.5 uppercase text-slate-200">BYAJ TOTAL</td>
+                          <td className="p-2.5 uppercase text-slate-200">{L.byajTotal}</td>
                         </tr>
                       </tbody>
                     </table>
@@ -877,7 +1018,7 @@ const DayReport = () => {
                       <tbody>
                         <tr className="bg-amber-950/40 font-black border-t-2 border-amber-500/40">
                           <td className="w-[28%] text-right font-mono p-3 border-r border-slate-800 text-amber-300 text-sm">₹{formatIndianCurrency(rokad.leftTotal)}</td>
-                          <td className="p-3 uppercase text-amber-200">TOTAL</td>
+                          <td className="p-3 uppercase text-amber-200">{L.total}</td>
                         </tr>
                       </tbody>
                     </table>
@@ -888,13 +1029,13 @@ const DayReport = () => {
                     <table className="w-full border-collapse text-xs">
                       <tbody>
                         <tr className="bg-rose-950/40 font-extrabold border-b border-slate-800 text-[11px] text-rose-300">
-                          <td className="w-[28%] text-right font-mono p-2 border-r border-slate-800">AMT</td>
-                          <td className="p-2 uppercase">RAHAN KHATE NAME (Deals)</td>
+                          <td className="w-[28%] text-right font-mono p-2 border-r border-slate-800">{L.amt}</td>
+                          <td className="p-2 uppercase">{L.rahanName}</td>
                         </tr>
                         {rokad.dealOutRows.length === 0 ? (
                           <tr className="border-b border-slate-900">
                             <td className="text-right font-mono p-2.5 border-r border-slate-800 text-slate-500">0.00</td>
-                            <td className="p-2.5 italic text-slate-500">No Deals Issued</td>
+                            <td className="p-2.5 italic text-slate-500">{L.noDeals}</td>
                           </tr>
                         ) : (
                           rokad.dealOutRows.map((r, i) => (
@@ -910,15 +1051,15 @@ const DayReport = () => {
                       <tbody>
                         <tr className="bg-slate-900/70 font-extrabold border-t border-b border-slate-800">
                           <td className="w-[28%] text-right font-mono p-2.5 border-r border-slate-800 text-rose-300">₹{formatIndianCurrency(rokad.dealOutTotal)}</td>
-                          <td className="p-2.5 uppercase text-slate-200">RAHAN KHATE NAME KA TOTAL</td>
+                          <td className="p-2.5 uppercase text-slate-200">{L.rahanNameTotal}</td>
                         </tr>
                         <tr className="bg-amber-950/40 font-black border-b border-slate-800">
                           <td className="text-right font-mono p-3 border-r border-slate-800 text-amber-300 text-sm">₹{formatIndianCurrency(rokad.closingBalance)}</td>
-                          <td className="p-3 uppercase text-amber-200">CLOSING BAL</td>
+                          <td className="p-3 uppercase text-amber-200">{L.closingBal}</td>
                         </tr>
                         <tr className="bg-slate-900/90 font-extrabold">
                           <td className="text-right font-mono p-2.5 border-r border-slate-800 text-slate-200">₹{formatIndianCurrency(rokad.rightBalancingTotal)}</td>
-                          <td className="p-2.5 uppercase text-slate-400 text-[11px]">TOTAL (Deals + Closing Bal)</td>
+                          <td className="p-2.5 uppercase text-slate-400 text-[11px]">{L.rightBalanceTotal}</td>
                         </tr>
                       </tbody>
                     </table>
