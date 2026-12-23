@@ -205,12 +205,6 @@ router.get('/:id/print', authMiddleware, async (req, res) => {
       return res.status(404).json({ message: 'Transaction not found' });
     }
 
-    const effectiveTranDate = tranDate !== undefined ? tranDate : transaction.tranDate;
-    const backdateCheck = checkBackdateRestriction(req.user, effectiveTranDate, 'Transaction Date');
-    if (!backdateCheck.allowed) {
-      return res.status(403).json({ message: backdateCheck.message });
-    }
-
     const company = await Company.findById(req.user.companyId);
 
     res.json({
@@ -236,12 +230,6 @@ router.get('/:id', authMiddleware, async (req, res) => {
       .populate('dealId');
     if (!transaction) {
       return res.status(404).json({ message: 'Transaction not found' });
-    }
-
-    const effectiveTranDate = tranDate !== undefined ? tranDate : transaction.tranDate;
-    const backdateCheck = checkBackdateRestriction(req.user, effectiveTranDate, 'Transaction Date');
-    if (!backdateCheck.allowed) {
-      return res.status(403).json({ message: backdateCheck.message });
     }
     res.json(transaction);
   } catch (err) {
@@ -584,8 +572,7 @@ router.delete('/:id', authMiddleware, async (req, res) => {
       return res.status(404).json({ message: 'Transaction not found' });
     }
 
-    const effectiveTranDate = tranDate !== undefined ? tranDate : transaction.tranDate;
-    const backdateCheck = checkBackdateRestriction(req.user, effectiveTranDate, 'Transaction Date');
+    const backdateCheck = checkBackdateRestriction(req.user, transaction.tranDate, 'Transaction Date');
     if (!backdateCheck.allowed) {
       return res.status(403).json({ message: backdateCheck.message });
     }
