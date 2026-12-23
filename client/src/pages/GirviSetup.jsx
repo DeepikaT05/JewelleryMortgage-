@@ -408,7 +408,7 @@ const GirviSetup = () => {
                 type="button"
                 onClick={() => setActiveTab('store')}
                 style={{ backgroundColor: '#000000', color: '#ffffff' }}
-                className="px-3.5 py-2 !bg-black hover:!bg-slate-800 !text-white rounded-xl text-xs font-bold transition flex items-center space-x-1.5 shrink-0 cursor-pointer shadow-md border border-black"
+                className="px-3.5 py-2 !bg-[#1a1208] hover:!bg-[#33281b] !text-white rounded-xl text-xs font-bold transition flex items-center space-x-1.5 shrink-0 cursor-pointer shadow-md border border-[#1a1208]"
               >
                 <Pencil className="h-3.5 w-3.5 text-white" style={{ color: '#ffffff' }} />
                 <span className="text-white font-bold" style={{ color: '#ffffff' }}>Update Store Address</span>
@@ -1020,7 +1020,7 @@ const GirviSetup = () => {
                     <h4 className="text-sm font-bold text-white">
                       {editingUserId ? 'Edit User Credentials' : 'Register Store User'}
                     </h4>
-                    <button onClick={() => setShowUserModal(false)} className="text-slate-400 hover:text-white">
+                    <button onClick={() => setShowUserModal(false)} className="text-slate-400 hover:text-[#1a1208]">
                       <X className="h-5 w-5" />
                     </button>
                   </div>

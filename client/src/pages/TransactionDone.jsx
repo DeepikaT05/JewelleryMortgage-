@@ -348,7 +348,7 @@ const TransactionDone = () => {
                       <div className="flex items-center justify-center space-x-1.5">
                         <button
                           onClick={() => navigate('/transaction', { state: { transactionId: t._id } })}
-                          className="px-2.5 py-1.5 bg-amber-600/20 hover:bg-amber-600/40 border border-amber-500/30 text-amber-300 rounded-lg text-xs font-semibold transition-all inline-flex items-center space-x-1"
+                          className="px-2.5 py-1.5 bg-[#1a1208] hover:bg-[#33281b] border border-[#1a1208] text-white rounded-lg text-xs font-bold transition-all inline-flex items-center space-x-1 cursor-pointer"
                           title="Edit this transaction in the form"
                         >
                           <Edit3 className="h-3.5 w-3.5" />
@@ -356,7 +356,7 @@ const TransactionDone = () => {
                         </button>
                         <button
                           onClick={() => handleOpenReceiptModal(t._id)}
-                          className="px-2.5 py-1.5 bg-sky-900/30 hover:bg-sky-900/50 border border-sky-500/30 text-sky-300 rounded-lg text-xs font-semibold transition-all inline-flex items-center space-x-1"
+                          className="px-2.5 py-1.5 bg-white hover:bg-[#f5ede0] border border-[#1a1208] text-[#1a1208] rounded-lg text-xs font-bold transition-all inline-flex items-center space-x-1 cursor-pointer"
                           title="View / Print Payment Receipt"
                         >
                           <Printer className="h-3.5 w-3.5" />
@@ -383,7 +383,7 @@ const TransactionDone = () => {
               </div>
               <button
                 onClick={() => setShowReceiptModal(false)}
-                className="p-1 text-slate-400 hover:text-white rounded-lg hover:bg-slate-900 transition-colors"
+                className="p-1 text-slate-400 hover:text-[#1a1208] rounded-lg hover:bg-slate-900 transition-colors"
               >
                 <X className="h-5 w-5" />
               </button>

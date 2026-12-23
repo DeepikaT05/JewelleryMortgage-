@@ -536,7 +536,7 @@ const AccountingGroup = () => {
           </button>
           <button
             onClick={handlePrint}
-            className="flex items-center space-x-2 px-4 py-2 bg-slate-850 hover:bg-slate-800 text-slate-200 border border-slate-750 hover:text-white rounded-xl text-xs font-bold transition-all shadow-md"
+            className="flex items-center space-x-2 px-4 py-2 bg-slate-850 hover:bg-slate-800 text-slate-200 border border-slate-750 hover:text-[#1a1208] rounded-xl text-xs font-bold transition-all shadow-md"
           >
             <Printer className="h-4 w-4" />
             <span>Print Statement</span>
@@ -713,7 +713,7 @@ const AccountingGroup = () => {
               <button
                 type="button"
                 onClick={() => setShowModifyCustModal(false)}
-                className="p-1 text-slate-400 hover:text-white rounded-lg"
+                className="p-1 text-slate-400 hover:text-[#1a1208] rounded-lg"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -778,7 +778,7 @@ const AccountingGroup = () => {
                 <button
                   type="submit"
                   disabled={modifyCustSaving}
-                  className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-lg font-black disabled:opacity-50"
+                  className="px-4 py-2 bg-[#1a1208] hover:bg-[#33281b] text-white rounded-lg font-black disabled:opacity-50 cursor-pointer"
                 >
                   {modifyCustSaving ? 'Saving...' : 'Save Correction'}
                 </button>
@@ -810,7 +810,7 @@ const AccountingGroup = () => {
                     <button
                       type="button"
                       onClick={() => handleOpenModifyCust(c)}
-                      className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-lg text-xs font-black uppercase tracking-wide shadow cursor-pointer"
+                      className="px-3 py-1.5 bg-[#f5ede0] hover:bg-white text-[#1a1208] border border-[#bfae9a] rounded-lg text-xs font-black uppercase tracking-wide shadow cursor-pointer"
                     >
                       ✏️ Modify Ledger
                     </button>
@@ -818,7 +818,7 @@ const AccountingGroup = () => {
                   <button
                     type="button"
                     onClick={() => setSelectedCustomerModal(null)}
-                    className="p-1.5 text-white hover:bg-slate-800 rounded-lg transition-all"
+                    className="p-1.5 text-white hover:bg-white/20 rounded-lg transition-all cursor-pointer"
                     style={{ color: '#ffffff' }}
                     title="Close (Esc)"
                   >
@@ -919,7 +919,7 @@ const AccountingGroup = () => {
                 <button
                   type="button"
                   onClick={() => setSelectedCustomerModal(null)}
-                  className="px-6 py-2.5 bg-slate-900 hover:bg-black text-white font-black rounded-xl text-xs shadow-lg transition-all cursor-pointer"
+                  className="px-6 py-2.5 bg-[#1a1208] hover:bg-[#33281b] text-white font-black rounded-xl text-xs shadow-lg transition-all cursor-pointer"
                   style={{ backgroundColor: '#0f172a', color: '#ffffff' }}
                 >
                   Close (Esc)
@@ -936,7 +936,7 @@ const AccountingGroup = () => {
           <div className="w-full max-w-md bg-slate-950 border border-slate-800 rounded-2xl p-6 shadow-2xl space-y-4">
             <div className="flex justify-between items-center border-b border-slate-850 pb-3">
               <h3 className="text-base font-bold text-white">Create New Accounting Group</h3>
-              <button onClick={() => setShowCreateGroupForm(false)} className="p-1 text-slate-400 hover:text-white rounded-lg hover:bg-slate-900">
+              <button onClick={() => setShowCreateGroupForm(false)} className="p-1 text-slate-400 hover:text-[#1a1208] rounded-lg hover:bg-slate-900">
                 <X className="h-5 w-5" />
               </button>
             </div>
@@ -979,7 +979,7 @@ const AccountingGroup = () => {
                     value={newGroupForm.customGroup}
                     onChange={(e) => setNewGroupForm(prev => ({ ...prev, customGroup: e.target.value }))}
                     placeholder="Type your custom group name here..."
-                    className="w-full px-3 py-2 bg-slate-900 border border-primary-600 rounded-lg text-white placeholder-slate-500 focus:outline-none focus:border-primary-400 font-semibold"
+                    className="w-full px-3 py-2 bg-white border border-primary-600 rounded-lg text-[#1a1208] placeholder-slate-500 focus:outline-none focus:border-primary-400 font-semibold"
                     autoFocus
                     required
                   />

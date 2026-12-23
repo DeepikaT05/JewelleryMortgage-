@@ -1704,7 +1704,7 @@ const GeneralMasters = () => {
                         setShowFindModal(false);
                         setFindSearchQuery('');
                       }}
-                      className="w-full text-left p-2.5 hover:bg-slate-800/40 text-slate-300 hover:text-white rounded-lg text-xs flex justify-between items-center transition-colors"
+                      className="w-full text-left p-2.5 hover:bg-slate-800/40 text-slate-300 hover:text-[#1a1208] rounded-lg text-xs flex justify-between items-center transition-colors"
                     >
                       <div>
                         <span className="font-semibold block">{c.name}</span>
@@ -1729,7 +1729,7 @@ const GeneralMasters = () => {
                         setShowFindModal(false);
                         setFindSearchQuery('');
                       }}
-                      className="w-full text-left p-2.5 hover:bg-slate-800/40 text-slate-300 hover:text-white rounded-lg text-xs flex justify-between items-center"
+                      className="w-full text-left p-2.5 hover:bg-slate-800/40 text-slate-300 hover:text-[#1a1208] rounded-lg text-xs flex justify-between items-center"
                     >
                       <span className="font-semibold">{g.groupName}</span>
                       <span className="font-mono text-amber-500 text-[10px]">#{g.groupId}</span>
@@ -1751,7 +1751,7 @@ const GeneralMasters = () => {
                         setShowFindModal(false);
                         setFindSearchQuery('');
                       }}
-                      className="w-full text-left p-2.5 hover:bg-slate-800/40 text-slate-350 hover:text-white rounded-lg text-xs flex justify-between items-center"
+                      className="w-full text-left p-2.5 hover:bg-slate-800/40 text-slate-350 hover:text-[#1a1208] rounded-lg text-xs flex justify-between items-center"
                     >
                       <div>
                         <span className="font-semibold block">{it.itemName}</span>
@@ -1776,7 +1776,7 @@ const GeneralMasters = () => {
                         setShowFindModal(false);
                         setFindSearchQuery('');
                       }}
-                      className="w-full text-left p-2.5 hover:bg-slate-800/40 text-slate-300 hover:text-white rounded-lg text-xs flex justify-between items-center"
+                      className="w-full text-left p-2.5 hover:bg-slate-800/40 text-slate-300 hover:text-[#1a1208] rounded-lg text-xs flex justify-between items-center"
                     >
                       <span className="font-semibold">{cg.groupName}</span>
                       <span className="font-mono text-amber-500 text-[10px]">#{cg.groupCode || 'GRP'}</span>
@@ -1798,7 +1798,7 @@ const GeneralMasters = () => {
                         setShowFindModal(false);
                         setFindSearchQuery('');
                       }}
-                      className="w-full text-left p-2.5 hover:bg-slate-800/40 text-slate-300 hover:text-white rounded-lg text-xs flex justify-between items-center"
+                      className="w-full text-left p-2.5 hover:bg-slate-800/40 text-slate-300 hover:text-[#1a1208] rounded-lg text-xs flex justify-between items-center"
                     >
                       <span className="font-semibold">{b.bankName}</span>
                       <span className="font-mono text-amber-500 text-[10px]">#{b.bankId}</span>
@@ -1849,7 +1849,7 @@ const GeneralMasters = () => {
                 <button
                   type="button"
                   onClick={() => setShowSaveGroupModal(false)}
-                  className="text-slate-400 hover:text-white p-1 rounded-lg"
+                  className="text-slate-400 hover:text-[#1a1208] p-1 rounded-lg"
                 >
                   <X className="h-4 w-4" />
                 </button>

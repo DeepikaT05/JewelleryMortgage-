@@ -1016,7 +1016,7 @@ const Reports = () => {
                         <Receipt className="h-5 w-5 text-amber-400" />
                         <h3 className="text-base font-bold text-white">Receipt #{txReceipt.transaction?.transactionNo}</h3>
                       </div>
-                      <button onClick={() => setShowTxReceiptModal(false)} className="p-1 text-slate-400 hover:text-white rounded-lg hover:bg-slate-900">
+                      <button onClick={() => setShowTxReceiptModal(false)} className="p-1 text-slate-400 hover:text-[#1a1208] rounded-lg hover:bg-slate-900">
                         <X className="h-5 w-5" />
                       </button>
                     </div>

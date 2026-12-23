@@ -12,16 +12,16 @@ const Toast = ({ message, type = 'success', onClose, duration = 3000 }) => {
 
   const typeConfig = {
     success: {
-      bg: 'bg-emerald-950/90 border-emerald-500/40 text-emerald-300',
-      icon: <CheckCircle className="h-5 w-5 text-emerald-400" />
+      bg: 'bg-[#1a1208] border-[#1a1208] text-white',
+      icon: <CheckCircle className="h-5 w-5 text-white" />
     },
     error: {
-      bg: 'bg-rose-950/90 border-rose-500/40 text-rose-300',
-      icon: <AlertCircle className="h-5 w-5 text-rose-400" />
+      bg: 'bg-[#881337] border-[#70102d] text-white',
+      icon: <AlertCircle className="h-5 w-5 text-white" />
     },
     info: {
-      bg: 'bg-sky-950/90 border-sky-500/40 text-sky-300',
-      icon: <Info className="h-5 w-5 text-sky-400" />
+      bg: 'bg-[#33281b] border-[#1a1208] text-white',
+      icon: <Info className="h-5 w-5 text-white" />
     }
   };
 

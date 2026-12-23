@@ -306,7 +306,7 @@ const Dashboard = () => {
                         <td className="py-4 px-6 text-right">
                           <button
                             onClick={() => navigate(`/general-masters?tab=customers&edit=${c._id}`)}
-                            className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white rounded-lg text-xs font-semibold transition-all border border-slate-700 font-sans"
+                            className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-[#1a1208] rounded-lg text-xs font-semibold transition-all border border-slate-700 font-sans"
                           >
                             Details
                           </button>

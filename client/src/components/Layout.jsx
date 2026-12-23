@@ -1881,7 +1881,7 @@ const Layout = ({ children }) => {
                         isSubmenuActive 
                           ? 'bg-primary-600 text-white shadow-lg shadow-primary-950/30 font-bold' 
                           : isFocused
-                          ? 'bg-slate-800 text-white ring-2 ring-primary-500 font-bold'
+                          ? 'bg-[#1a1208] text-white ring-2 ring-primary-500 font-bold'
                           : 'text-slate-400 hover:bg-slate-800/40 hover:text-slate-200'
                       }`}
                     >
@@ -1931,7 +1931,7 @@ const Layout = ({ children }) => {
                         isSubmenuActive 
                           ? 'bg-primary-600 text-white shadow-lg shadow-primary-950/30 font-bold' 
                           : isFocused
-                          ? 'bg-slate-800 text-white ring-2 ring-primary-500 font-bold'
+                          ? 'bg-[#1a1208] text-white ring-2 ring-primary-500 font-bold'
                           : 'text-slate-400 hover:bg-slate-800/40 hover:text-slate-200'
                       }`}
                     >
@@ -2002,7 +2002,7 @@ const Layout = ({ children }) => {
                     isActive 
                       ? 'bg-primary-600 text-white shadow-lg shadow-primary-950/30 font-bold' 
                       : isFocused
-                      ? 'bg-slate-800 text-white ring-2 ring-primary-500 font-bold'
+                      ? 'bg-[#1a1208] text-white ring-2 ring-primary-500 font-bold'
                       : 'text-slate-400 hover:bg-slate-800/40 hover:text-slate-200'
                   }`}
                 >
@@ -2048,7 +2048,7 @@ const Layout = ({ children }) => {
                 </h3>
                 <button 
                   onClick={() => setShowCreateSidebarGroupModal(false)}
-                  className="p-1 text-slate-400 hover:text-white rounded-lg hover:bg-slate-900"
+                  className="p-1 text-slate-400 hover:text-[#1a1208] rounded-lg hover:bg-slate-900"
                 >
                   <X className="h-5 w-5" />
                 </button>
@@ -3013,7 +3013,7 @@ const Layout = ({ children }) => {
                   <button
                     type="button"
                     onClick={() => setShowCtrlLLookup(false)}
-                    className="text-slate-400 hover:text-white p-1 rounded-lg transition-colors cursor-pointer"
+                    className="text-slate-400 hover:text-[#1a1208] p-1 rounded-lg transition-colors cursor-pointer"
                   >
                     <X className="h-5 w-5 text-emerald-400" />
                   </button>
@@ -3109,7 +3109,7 @@ const Layout = ({ children }) => {
                             <button
                               type="button"
                               onClick={() => handleOpenModifyLedger(activeLedger)}
-                              className="px-2.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-lg text-[11px] font-black uppercase tracking-wide shadow cursor-pointer shrink-0"
+                              className="px-2.5 py-1.5 bg-[#1a1208] hover:bg-[#33281b] text-white rounded-lg text-[11px] font-black uppercase tracking-wide shadow cursor-pointer shrink-0"
                               title="Admin: Modify Ledger Name / No."
                             >
                               ✏️ Modify
@@ -3303,10 +3303,10 @@ const Layout = ({ children }) => {
                                     e.stopPropagation();
                                     handleAlterTransaction(row);
                                   }}
-                                  className={`p-1 rounded transition cursor-pointer mr-1.5 ${
+                                  className={`p-1.5 rounded transition cursor-pointer mr-1.5 border ${
                                     isActive
-                                      ? 'bg-black/30 hover:bg-black/50 text-amber-200'
-                                      : 'bg-amber-500/20 hover:bg-amber-500/40 text-amber-300'
+                                      ? 'bg-white hover:bg-[#f5ede0] text-[#1a1208] border-white'
+                                      : 'bg-[#1a1208] hover:bg-[#33281b] text-white border-[#1a1208]'
                                   }`}
                                 >
                                   <Edit3 className="h-3.5 w-3.5 inline" />
@@ -3318,10 +3318,10 @@ const Layout = ({ children }) => {
                                     e.stopPropagation();
                                     handleDeleteCtrlLRow(row);
                                   }}
-                                  className={`p-1 rounded transition cursor-pointer ${
+                                  className={`p-1.5 rounded transition cursor-pointer border ${
                                     isActive
-                                      ? 'bg-black/30 hover:bg-black/50 text-rose-200'
-                                      : 'bg-rose-500/20 hover:bg-rose-500/40 text-rose-300'
+                                      ? 'bg-[#fce7ea] hover:bg-white text-[#881337] border-[#fce7ea]'
+                                      : 'bg-[#881337] hover:bg-[#70102d] text-white border-[#881337]'
                                   }`}
                                 >
                                   <Trash2 className="h-3.5 w-3.5 inline" />
@@ -3385,7 +3385,7 @@ const Layout = ({ children }) => {
               <button
                 type="button"
                 onClick={() => setShowModifyLedgerModal(false)}
-                className="p-1 text-slate-400 hover:text-white rounded-lg"
+                className="p-1 text-slate-400 hover:text-[#1a1208] rounded-lg"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -3470,7 +3470,7 @@ const Layout = ({ children }) => {
                 <button
                   type="submit"
                   disabled={modifyLedgerSaving}
-                  className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-lg font-black disabled:opacity-50"
+                  className="px-4 py-2 bg-[#1a1208] hover:bg-[#33281b] text-white rounded-lg font-black disabled:opacity-50 cursor-pointer"
                 >
                   {modifyLedgerSaving ? 'Saving...' : 'Save Correction'}
                 </button>

@@ -987,7 +987,7 @@ const Operations = () => {
                             <button
                               type="button"
                               onClick={() => handleDeleteReceipt(rcpt._id, rcpt.voucherNo)}
-                              className="p-1 text-rose-400 hover:text-rose-200 hover:bg-rose-950/40 border border-rose-800/60 rounded-lg transition-all cursor-pointer"
+                              className="p-1.5 bg-[#881337] hover:bg-[#70102d] text-white border border-[#70102d] rounded-lg transition-all cursor-pointer"
                               title="Delete Receipt Voucher"
                             >
                               <Trash2 className="h-3.5 w-3.5" />

@@ -79,14 +79,14 @@ const ROKAD_LABELS = {
     amt: "AMT",
     opeBala: "OPE BALA (Opening Balance)",
     rahanJama: "RAHAN KHATE JAMA (Transactions)",
-    noRahanJama: "${L.noRahanJama}",
+    noRahanJama: "No Principal Jama",
     rahanJamaTotal: "RAHAN KHATE KA TOTAL",
     byajJama: "BYAJ KHATE JAMA (Interest)",
-    noByajJama: "${L.noByajJama}",
+    noByajJama: "No Byaj Jama",
     byajTotal: "BYAJ TOTAL",
     total: "TOTAL",
     rahanName: "RAHAN KHATE NAME (Deals)",
-    noDeals: "${L.noDeals}",
+    noDeals: "No Deals Issued",
     rahanNameTotal: "RAHAN KHATE NAME KA TOTAL",
     closingBal: "CLOSING BAL",
     rightBalanceTotal: "TOTAL (Deals + Closing Bal)"
@@ -327,7 +327,7 @@ const DayReport = () => {
             <td class="amt">${formatIndianCurrency(r.principalAmt)}</td>
             <td>${renderPartyCellHtml(r, false, lang)}</td>
           </tr>`).join("")
-      : `<tr><td class="amt">0.00</td><td style="color:#666;font-style:italic;">No Principal Jama</td></tr>`;
+      : `<tr><td class="amt">0.00</td><td style="color:#666;font-style:italic;">${L.noRahanJama}</td></tr>`;
 
     const byajHtml = rokad.byajJamaRows.length > 0
       ? rokad.byajJamaRows.map(r => `
@@ -335,7 +335,7 @@ const DayReport = () => {
             <td class="amt">${formatIndianCurrency(r.interestAmt)}</td>
             <td>${renderPartyCellHtml(r, false, lang)}</td>
           </tr>`).join("")
-      : `<tr><td class="amt">0.00</td><td style="color:#666;font-style:italic;">No Byaj Jama</td></tr>`;
+      : `<tr><td class="amt">0.00</td><td style="color:#666;font-style:italic;">${L.noByajJama}</td></tr>`;
 
     const dealsHtml = rokad.dealOutRows.length > 0
       ? rokad.dealOutRows.map(r => `
@@ -343,7 +343,7 @@ const DayReport = () => {
             <td class="amt">${formatIndianCurrency(r.payAmt)}</td>
             <td>${renderPartyCellHtml(r, r.type === "Deal", lang)}</td>
           </tr>`).join("")
-      : `<tr><td class="amt">0.00</td><td style="color:#666;font-style:italic;">No Deals Issued</td></tr>`;
+      : `<tr><td class="amt">0.00</td><td style="color:#666;font-style:italic;">${L.noDeals}</td></tr>`;
 
     return `
       <!DOCTYPE html>
@@ -538,14 +538,14 @@ const DayReport = () => {
           <div className="flex items-center space-x-2">
             <button
               onClick={() => setIsPreviewMode(false)}
-              className="flex items-center space-x-2 px-4 py-2 bg-slate-800 hover:bg-slate-750 text-slate-200 border border-slate-700 hover:text-white rounded-xl text-xs font-bold transition-all"
+              className="flex items-center space-x-2 px-4 py-2 bg-white hover:bg-[#f5ede0] text-[#1a1208] border border-[#bfae9a] rounded-xl text-xs font-bold transition-all cursor-pointer"
             >
               <ArrowLeft className="h-4 w-4" />
               <span>Back</span>
             </button>
             <button
               onClick={() => { setIsPreviewMode(false); setReport(null); }}
-              className="flex items-center space-x-2 px-4 py-2 bg-rose-950/60 hover:bg-rose-900/80 text-rose-300 border border-rose-800/50 rounded-xl text-xs font-bold transition-all"
+              className="flex items-center space-x-2 px-4 py-2 bg-[#881337] hover:bg-[#70102d] text-white border border-[#70102d] rounded-xl text-xs font-bold transition-all cursor-pointer"
             >
               <X className="h-4 w-4" />
               <span>Cancel</span>
@@ -557,14 +557,14 @@ const DayReport = () => {
               <button
                 type="button"
                 onClick={() => setReportFormat("rokad")}
-                className={`px-3 py-1.5 rounded-lg transition-all ${reportFormat === "rokad" ? "bg-primary-600 text-white" : "text-slate-300 hover:text-white"}`}
+                className={`px-3 py-1.5 rounded-lg transition-all ${reportFormat === "rokad" ? "bg-primary-600 text-white" : "text-slate-300 hover:text-[#1a1208]"}`}
               >
                 Rokad (2-Col)
               </button>
               <button
                 type="button"
                 onClick={() => setReportFormat("classic")}
-                className={`px-3 py-1.5 rounded-lg transition-all ${reportFormat === "classic" ? "bg-primary-600 text-white" : "text-slate-300 hover:text-white"}`}
+                className={`px-3 py-1.5 rounded-lg transition-all ${reportFormat === "classic" ? "bg-primary-600 text-white" : "text-slate-300 hover:text-[#1a1208]"}`}
               >
                 Classic (Old)
               </button>
@@ -573,14 +573,14 @@ const DayReport = () => {
               <button
                 type="button"
                 onClick={() => setReportLang("hi")}
-                className={`px-3 py-1.5 rounded-lg transition-all ${reportLang === "hi" ? "bg-amber-500 text-slate-950" : "text-slate-300 hover:text-white"}`}
+                className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${reportLang === "hi" ? "bg-[#1a1208] text-white" : "text-[#524434] hover:bg-[#eaddcd] hover:text-[#1a1208]"}`}
               >
                 हिंदी
               </button>
               <button
                 type="button"
                 onClick={() => setReportLang("en")}
-                className={`px-3 py-1.5 rounded-lg transition-all ${reportLang === "en" ? "bg-amber-500 text-slate-950" : "text-slate-300 hover:text-white"}`}
+                className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${reportLang === "en" ? "bg-[#1a1208] text-white" : "text-[#524434] hover:bg-[#eaddcd] hover:text-[#1a1208]"}`}
               >
                 English
               </button>
@@ -695,6 +695,7 @@ const DayReport = () => {
             ) : (
             (() => {
               const rokad = buildRokadData(report);
+              const L = ROKAD_LABELS[reportLang] || ROKAD_LABELS.hi;
               const renderParty = (r, isDeal = false) => (
                 <div>
                   <div className="font-bold text-black">
@@ -847,7 +848,7 @@ const DayReport = () => {
                   if (act === "pdf") executePdfWithLang("hi");
                   else executePrintWithLang("hi");
                 }}
-                className="py-2.5 px-4 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black rounded-xl text-xs shadow cursor-pointer"
+                className="py-2.5 px-4 bg-[#1a1208] hover:bg-[#33281b] text-white border-2 border-[#1a1208] font-black rounded-xl text-xs shadow cursor-pointer"
               >
                 हिंदी (Default)
               </button>
@@ -859,7 +860,7 @@ const DayReport = () => {
                   if (act === "pdf") executePdfWithLang("en");
                   else executePrintWithLang("en");
                 }}
-                className="py-2.5 px-4 bg-slate-800 hover:bg-slate-700 text-white border border-slate-600 font-black rounded-xl text-xs shadow cursor-pointer"
+                className="py-2.5 px-4 bg-white hover:bg-[#f5ede0] text-[#1a1208] border-2 border-[#1a1208] font-black rounded-xl text-xs shadow cursor-pointer"
               >
                 English
               </button>
@@ -867,7 +868,7 @@ const DayReport = () => {
             <button
               type="button"
               onClick={() => setExportPromptAction(null)}
-              className="text-[11px] text-slate-400 hover:text-white underline cursor-pointer"
+              className="text-[11px] text-[#524434] hover:text-[#1a1208] font-bold underline cursor-pointer"
             >
               Cancel
             </button>
@@ -1004,14 +1005,14 @@ const DayReport = () => {
               <button
                 type="button"
                 onClick={() => setReportFormat("rokad")}
-                className={`px-3 py-1.5 rounded-md transition-all ${reportFormat === "rokad" ? "bg-primary-600 text-white" : "text-slate-400 hover:text-white"}`}
+                className={`px-3 py-1.5 rounded-md transition-all ${reportFormat === "rokad" ? "bg-primary-600 text-white" : "text-slate-400 hover:text-[#1a1208]"}`}
               >
                 Rokad (2-Col)
               </button>
               <button
                 type="button"
                 onClick={() => setReportFormat("classic")}
-                className={`px-3 py-1.5 rounded-md transition-all ${reportFormat === "classic" ? "bg-primary-600 text-white" : "text-slate-400 hover:text-white"}`}
+                className={`px-3 py-1.5 rounded-md transition-all ${reportFormat === "classic" ? "bg-primary-600 text-white" : "text-slate-400 hover:text-[#1a1208]"}`}
               >
                 Classic (Old)
               </button>
@@ -1024,14 +1025,14 @@ const DayReport = () => {
               <button
                 type="button"
                 onClick={() => setReportLang("hi")}
-                className={`px-3 py-1.5 rounded-md transition-all ${reportLang === "hi" ? "bg-amber-500 text-slate-950" : "text-slate-400 hover:text-white"}`}
+                className={`px-3 py-1.5 rounded-md transition-all cursor-pointer ${reportLang === "hi" ? "bg-[#1a1208] text-white" : "text-[#524434] hover:bg-[#eaddcd] hover:text-[#1a1208]"}`}
               >
                 हिंदी (Default)
               </button>
               <button
                 type="button"
                 onClick={() => setReportLang("en")}
-                className={`px-3 py-1.5 rounded-md transition-all ${reportLang === "en" ? "bg-amber-500 text-slate-950" : "text-slate-400 hover:text-white"}`}
+                className={`px-3 py-1.5 rounded-md transition-all cursor-pointer ${reportLang === "en" ? "bg-[#1a1208] text-white" : "text-[#524434] hover:bg-[#eaddcd] hover:text-[#1a1208]"}`}
               >
                 English
               </button>
@@ -1194,8 +1195,8 @@ const DayReport = () => {
             );
             return (
               <div className="space-y-2">
-                <div className="text-center font-extrabold text-xs bg-slate-900 border border-slate-700 text-amber-300 py-2 px-3 rounded-xl tracking-wide">
-                  {L.reportTitle} &nbsp;|&nbsp; {L.dateFrom} : <span className="font-mono text-white">{fmtDDMMYYYY(fromToDates.from)}</span> &nbsp;&nbsp; {L.dateTo} : <span className="font-mono text-white">{fmtDDMMYYYY(fromToDates.to)}</span>
+                <div className="text-center font-extrabold text-xs bg-[#f5ede0] border border-[#1a1208] text-[#1a1208] py-2 px-3 rounded-xl tracking-wide">
+                  {L.reportTitle} &nbsp;|&nbsp; {L.dateFrom} : <span className="font-mono font-black text-[#1a1208]">{fmtDDMMYYYY(fromToDates.from)}</span> &nbsp;&nbsp; {L.dateTo} : <span className="font-mono font-black text-[#1a1208]">{fmtDDMMYYYY(fromToDates.to)}</span>
                 </div>
                 <div className="grid grid-cols-1 lg:grid-cols-2 border border-slate-800 rounded-xl overflow-hidden bg-slate-950">
                   {/* LEFT SIDE: TRANSACTIONS (JAMA) */}
@@ -1206,8 +1207,8 @@ const DayReport = () => {
                           <td className="w-[28%] text-right font-mono p-2.5 border-r border-slate-800 text-slate-100">₹{formatIndianCurrency(rokad.openingBalance)}</td>
                           <td className="p-2.5 uppercase text-slate-200">{L.opeBala}</td>
                         </tr>
-                        <tr className="bg-emerald-950/40 font-extrabold border-b border-slate-800 text-[11px] text-emerald-300">
-                          <td className="text-right font-mono p-2 border-r border-slate-800">{L.amt}</td>
+                        <tr className="bg-[#ebe1d1] font-extrabold border-b border-[#bfae9a] text-[11px] text-[#1a1208]">
+                          <td className="text-right font-mono p-2 border-r border-[#bfae9a]">{L.amt}</td>
                           <td className="p-2 uppercase">{L.rahanJama}</td>
                         </tr>
                         {rokad.rahanJamaRows.length === 0 ? (
@@ -1227,8 +1228,8 @@ const DayReport = () => {
                           <td className="text-right font-mono p-2.5 border-r border-slate-800 text-emerald-300">₹{formatIndianCurrency(rokad.rahanJamaTotal)}</td>
                           <td className="p-2.5 uppercase text-slate-200">{L.rahanJamaTotal}</td>
                         </tr>
-                        <tr className="bg-emerald-950/40 font-extrabold border-b border-slate-800 text-[11px] text-emerald-300">
-                          <td className="text-right font-mono p-2 border-r border-slate-800">{L.amt}</td>
+                        <tr className="bg-[#ebe1d1] font-extrabold border-b border-[#bfae9a] text-[11px] text-[#1a1208]">
+                          <td className="text-right font-mono p-2 border-r border-[#bfae9a]">{L.amt}</td>
                           <td className="p-2 uppercase">{L.byajJama}</td>
                         </tr>
                         {rokad.byajJamaRows.length === 0 ? (
@@ -1252,9 +1253,9 @@ const DayReport = () => {
                     </table>
                     <table className="w-full border-collapse text-xs">
                       <tbody>
-                        <tr className="bg-amber-950/40 font-black border-t-2 border-amber-500/40">
-                          <td className="w-[28%] text-right font-mono p-3 border-r border-slate-800 text-amber-300 text-sm">₹{formatIndianCurrency(rokad.leftTotal)}</td>
-                          <td className="p-3 uppercase text-amber-200">{L.total}</td>
+                        <tr className="bg-[#f5ede0] font-black border-t-2 border-[#1a1208]">
+                          <td className="w-[28%] text-right font-mono p-3 border-r border-[#bfae9a] text-[#1a1208] text-sm">₹{formatIndianCurrency(rokad.leftTotal)}</td>
+                          <td className="p-3 uppercase text-[#1a1208]">{L.total}</td>
                         </tr>
                       </tbody>
                     </table>
@@ -1264,8 +1265,8 @@ const DayReport = () => {
                   <div className="flex flex-col justify-between">
                     <table className="w-full border-collapse text-xs">
                       <tbody>
-                        <tr className="bg-rose-950/40 font-extrabold border-b border-slate-800 text-[11px] text-rose-300">
-                          <td className="w-[28%] text-right font-mono p-2 border-r border-slate-800">{L.amt}</td>
+                        <tr className="bg-[#fce7ea] font-extrabold border-b border-[#881337] text-[11px] text-[#881337]">
+                          <td className="w-[28%] text-right font-mono p-2 border-r border-[#e8a6b2]">{L.amt}</td>
                           <td className="p-2 uppercase">{L.rahanName}</td>
                         </tr>
                         {rokad.dealOutRows.length === 0 ? (
@@ -1289,9 +1290,9 @@ const DayReport = () => {
                           <td className="w-[28%] text-right font-mono p-2.5 border-r border-slate-800 text-rose-300">₹{formatIndianCurrency(rokad.dealOutTotal)}</td>
                           <td className="p-2.5 uppercase text-slate-200">{L.rahanNameTotal}</td>
                         </tr>
-                        <tr className="bg-amber-950/40 font-black border-b border-slate-800">
-                          <td className="text-right font-mono p-3 border-r border-slate-800 text-amber-300 text-sm">₹{formatIndianCurrency(rokad.closingBalance)}</td>
-                          <td className="p-3 uppercase text-amber-200">{L.closingBal}</td>
+                        <tr className="bg-[#f5ede0] font-black border-b border-[#1a1208]">
+                          <td className="text-right font-mono p-3 border-r border-[#bfae9a] text-[#1a1208] text-sm">₹{formatIndianCurrency(rokad.closingBalance)}</td>
+                          <td className="p-3 uppercase text-[#1a1208]">{L.closingBal}</td>
                         </tr>
                         <tr className="bg-slate-900/90 font-extrabold">
                           <td className="text-right font-mono p-2.5 border-r border-slate-800 text-slate-200">₹{formatIndianCurrency(rokad.rightBalancingTotal)}</td>

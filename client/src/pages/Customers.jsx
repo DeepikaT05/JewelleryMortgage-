@@ -272,7 +272,7 @@ const Customers = () => {
         {statement && (
           <button
             onClick={handleDownloadPdf}
-            className="flex items-center space-x-2 px-4 py-2 bg-slate-850 hover:bg-slate-800 text-slate-200 border border-slate-750 hover:text-white rounded-xl text-xs font-bold transition-all shadow-md"
+            className="flex items-center space-x-2 px-4 py-2 bg-slate-850 hover:bg-slate-800 text-slate-200 border border-slate-750 hover:text-[#1a1208] rounded-xl text-xs font-bold transition-all shadow-md"
           >
             <Printer className="h-4 w-4" />
             <span>Download PDF</span>
@@ -403,7 +403,7 @@ const Customers = () => {
                 <button
                   type="button"
                   onClick={() => setDeleteTarget(statement.customer)}
-                  className="px-3 py-1.5 bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 border border-rose-800/60 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 shrink-0"
+                  className="px-3 py-1.5 bg-[#881337] hover:bg-[#70102d] text-white border border-[#70102d] rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 shrink-0 cursor-pointer"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                   <span>Delete Customer</span>

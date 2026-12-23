@@ -1352,18 +1352,18 @@ const Transaction = () => {
                   <button
                     type="button"
                     onClick={handlePayInterestOnly}
-                    className={`flex-1 min-w-[140px] px-2.5 py-1.5 rounded-md text-[11px] font-bold transition-all text-left flex items-center justify-between cursor-pointer shadow-sm ${
+                    className={`flex-1 min-w-[140px] px-2.5 py-1.5 rounded-md text-[11px] font-bold transition-all text-left flex items-center justify-between cursor-pointer shadow-sm border-2 ${
                       paymentModeType === 'interest_only'
-                        ? 'bg-amber-500 text-slate-950 ring-2 ring-amber-300'
-                        : 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/40'
+                        ? 'bg-[#1a1208] text-white border-[#1a1208]'
+                        : 'bg-white hover:bg-[#f5ede0] text-[#1a1208] border-[#bfae9a]'
                     }`}
                     title="Deposit interest only. Loan and collateral remain active."
                   >
                     <span>⚡ Sirf Byaj (Interest):</span>
                     <span className={`font-mono font-extrabold text-xs ml-1 px-1.5 py-0.5 rounded ${
                       paymentModeType === 'interest_only'
-                        ? 'bg-slate-950/20 text-slate-950'
-                        : 'bg-amber-950/70 text-amber-300 border border-amber-600/30'
+                        ? 'bg-white/20 text-white'
+                        : 'bg-[#f5ede0] text-[#1a1208] border border-[#bfae9a]'
                     }`}>
                       ₹{formatIndianCurrency(form.compound?.toBePaid || 0)}
                     </span>
@@ -1371,18 +1371,18 @@ const Transaction = () => {
                   <button
                     type="button"
                     onClick={handlePayFullSettlement}
-                    className={`flex-1 min-w-[140px] px-2.5 py-1.5 rounded-md text-[11px] font-bold transition-all text-left flex items-center justify-between cursor-pointer shadow-sm ${
+                    className={`flex-1 min-w-[140px] px-2.5 py-1.5 rounded-md text-[11px] font-bold transition-all text-left flex items-center justify-between cursor-pointer shadow-sm border-2 ${
                       paymentModeType === 'full_settlement'
-                        ? 'bg-emerald-500 text-slate-950 ring-2 ring-emerald-300'
-                        : 'bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-500/40'
+                        ? 'bg-[#1a1208] text-white border-[#1a1208]'
+                        : 'bg-white hover:bg-[#f5ede0] text-[#1a1208] border-[#bfae9a]'
                     }`}
                     title="Pay full principal and interest to close loan."
                   >
                     <span>⚡ Pura Hisab (Settle):</span>
                     <span className={`font-mono font-extrabold text-xs ml-1 px-1.5 py-0.5 rounded ${
                       paymentModeType === 'full_settlement'
-                        ? 'bg-slate-950/20 text-slate-950'
-                        : 'bg-emerald-950/70 text-emerald-300 border border-emerald-600/30'
+                        ? 'bg-white/20 text-white'
+                        : 'bg-[#f5ede0] text-[#1a1208] border border-[#bfae9a]'
                     }`}>
                       ₹{formatIndianCurrency(finalTotal)}
                     </span>
@@ -1498,7 +1498,7 @@ const Transaction = () => {
                 onClick={handleSaveTran}
                 className={`px-4 py-1.5 rounded-lg text-xs font-bold shadow transition-all flex items-center space-x-1.5 cursor-pointer ${
                   isSaving
-                    ? 'opacity-60 cursor-not-allowed bg-slate-700 text-white'
+                    ? 'opacity-60 cursor-not-allowed bg-[#524434] text-white'
                     : form._id
                       ? 'bg-amber-600 hover:bg-amber-500 text-white font-extrabold shadow-amber-600/30 ring-1 ring-amber-400'
                       : 'bg-primary-600 hover:bg-primary-500 text-white'
@@ -1598,7 +1598,7 @@ const Transaction = () => {
               <button
                 type="button"
                 onClick={() => setShowLookupModal(false)}
-                className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
+                className="text-slate-400 hover:text-[#1a1208] p-1 rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -1619,7 +1619,7 @@ const Transaction = () => {
                   }}
                   onKeyDown={handleLookupKeyDown}
                   placeholder="Type receipt #, customer name, mobile, deal #... (↑/↓ to navigate, Enter to select, ESC to close)"
-                  className="w-full pl-9 pr-4 py-2 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500 font-sans"
+                  className="w-full pl-9 pr-4 py-2 bg-white border border-slate-700 rounded-xl text-xs text-[#1a1208] placeholder-slate-500 focus:outline-none focus:border-amber-500 font-sans"
                 />
               </div>
             </div>
@@ -1724,7 +1724,7 @@ const Transaction = () => {
                                   e.stopPropagation();
                                   handleDeleteTran(tx);
                                 }}
-                                className="p-1 text-rose-400 hover:text-rose-200 hover:bg-rose-950/40 border border-rose-800/60 rounded-lg transition-all cursor-pointer"
+                                className="p-1.5 bg-[#881337] hover:bg-[#70102d] text-white border border-[#70102d] rounded-lg transition-all cursor-pointer"
                                 title="Delete Receipt"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />

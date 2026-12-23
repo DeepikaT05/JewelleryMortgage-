@@ -1664,21 +1664,21 @@ const DealMaster = () => {
                           )}
                           <span className={`text-[9px] px-1.5 py-0.5 rounded uppercase font-bold ${
                             pit.dealStatus === 'settled'
-                              ? 'bg-emerald-950 text-emerald-400 border border-emerald-500/30'
-                              : 'bg-amber-950 text-amber-400 border border-amber-500/30'
+                              ? 'bg-[#1a1208] text-white border border-[#1a1208]'
+                              : 'bg-[#f5ede0] text-[#1a1208] border border-[#1a1208]'
                           }`}>
                             {pit.dealStatus === 'settled'
                               ? (pit.settledCount > 1 ? `${pit.settledCount}x SETTLED` : 'SETTLED')
                               : (pit.settledCount > 1 ? `${pit.settledCount}x ACTIVE` : 'ACTIVE')}
                           </span>
-                          <span className="text-[10.5px] font-mono font-extrabold text-emerald-300">
+                          <span className="text-[10.5px] font-mono font-extrabold text-[#1a1208]">
                             ₹{formatIndianCurrency(pit.latestDealAmount || pit.estimatedValue || 0)}
                           </span>
                         </div>
-                        <div className="text-[10px] text-slate-400 font-mono mt-0.5">
+                        <div className="text-[10px] text-[#524434] font-mono mt-0.5">
                           Pcs: {pit.pcs || 1} • Gross: {pit.grossWeight || 0}g • Net: {pit.netWeight || 0}g • Purity: {pit.purityPercent || 100}%
                         </div>
-                        <div className="text-[9.5px] text-sky-400 font-mono mt-0.5">
+                        <div className="text-[9.5px] text-[#33281b] font-semibold font-mono mt-0.5">
                           {(pit.historyEntries || []).map(h => `Deal #${h.dealNo} (₹${formatIndianCurrency(h.dealAmount)})`).join(' • ')}
                         </div>
                       </div>
@@ -1686,7 +1686,7 @@ const DealMaster = () => {
                         <button
                           type="button"
                           onClick={() => handleUsePreviousItem(pit)}
-                          className="shrink-0 px-2.5 py-1 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-md text-[11px] transition-colors cursor-pointer"
+                          className="shrink-0 px-2.5 py-1 bg-[#1a1208] hover:bg-[#33281b] text-white font-bold rounded-md text-[11px] transition-colors cursor-pointer"
                         >
                           + Use
                         </button>
@@ -2353,7 +2353,7 @@ const DealMaster = () => {
               </div>
               <button 
                 onClick={() => { setShowCopyModal(false); setShowDealLookupModal(false); }} 
-                className="text-slate-400 hover:text-white p-1 rounded-lg"
+                className="text-slate-400 hover:text-[#1a1208] p-1 rounded-lg"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -2481,7 +2481,7 @@ const DealMaster = () => {
                 <button
                   type="button"
                   onClick={handleCloseDealPrintModal}
-                  className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+                  className="p-1.5 text-slate-400 hover:text-[#1a1208] hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
                   title="Close (Cut)"
                 >
                   <X className="h-6 w-6" />
