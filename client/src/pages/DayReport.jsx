@@ -146,6 +146,7 @@ const DayReport = () => {
   const [isPreviewMode, setIsPreviewMode] = useState(false);
   const [downloadingPDF, setDownloadingPDF] = useState(false);
   const [reportLang, setReportLang] = useState("hi"); // "hi" (default) | "en"
+  const [reportFormat, setReportFormat] = useState("rokad"); // "rokad" (2-col) | "classic" (old)
   const [exportPromptAction, setExportPromptAction] = useState(null); // null | "pdf" | "print"
 
   useEffect(() => {
@@ -244,6 +245,71 @@ const DayReport = () => {
       </div>` : ""}
     ${r.itemSummary ? `<div style="font-size:9.5px;color:#78350f;font-weight:600;margin-top:1px;">${trText(r.itemSummary, lang)}</div>` : ""}
   `;
+  };
+
+  const buildClassicPrintHtml = () => {
+    const compName = companyDetails?.name || "JEWELLERY MORTGAGE STORE";
+    const compAddr = companyDetails?.address || "";
+    const compPhone = companyDetails?.mobile || companyDetails?.phone || "";
+    const rowsHtml = (report.rows || []).map((row) => `
+      <tr>
+        <td style="text-align:center;">${row.serial}</td>
+        <td>
+          <div><strong>${row.customerName || ""}</strong> <span class="tag ${row.type === "Deal" ? "tag-deal" : "tag-receipt"}">${row.type}</span></div>
+          ${row.customerFather ? `<div style="font-size:10px;color:#333;margin-top:2px;">S/o, W/o: <strong>${row.customerFather}</strong></div>` : ""}
+          ${(row.customerAddress || row.customerMobile || row.customerCode) ? `
+            <div style="font-size:9.5px;color:#555;margin-top:2px;">
+              ${row.customerAddress ? `<span>📍 ${row.customerAddress}</span> ` : ""}
+              ${row.customerMobile ? `<span>📞 ${row.customerMobile}</span> ` : ""}
+              ${row.customerCode ? `<span>(ID: #${row.customerCode})</span>` : ""}
+            </div>` : ""}
+          ${row.itemSummary ? `<div style="font-size:9.5px;color:#854d0e;margin-top:2px;">📦 ${row.itemSummary}</div>` : ""}
+        </td>
+        <td class="mono">${row.refNo1 || ""}</td>
+        <td class="mono right">${row.principalAmt > 0 ? "₹" + formatIndianCurrency(row.principalAmt) : "—"}</td>
+        <td class="mono right">${row.interestAmt > 0 ? "₹" + formatIndianCurrency(row.interestAmt) : "—"}</td>
+        <td class="mono right">${row.payAmt > 0 ? "₹" + formatIndianCurrency(row.payAmt) : "—"}</td>
+        <td class="mono right bold">₹${formatIndianCurrency(Math.abs(row.balance || 0))}</td>
+      </tr>`).join("");
+
+    return `<!DOCTYPE html><html><head><title>${modeTitle} - ${rangeLabel}</title><style>
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      body { font-family: Arial, sans-serif; padding: 15px; color: #000; font-size: 11px; }
+      .header { text-align: center; border-bottom: 2px solid #000; padding-bottom: 8px; margin-bottom: 12px; }
+      .company-name { font-size: 18px; font-weight: bold; text-transform: uppercase; }
+      .title-bar { display: flex; justify-content: space-between; font-weight: bold; margin-bottom: 12px; background: #eee; padding: 6px 10px; border: 1px solid #ccc; }
+      .cards { display: table; width: 100%; border-collapse: collapse; margin-bottom: 12px; }
+      .cards td { border: 1px solid #000; padding: 6px; text-align: center; width: 25%; background: #f9f9f9; }
+      .card-lbl { font-size: 9px; text-transform: uppercase; color: #555; font-weight: bold; }
+      .card-val { font-size: 12px; font-weight: bold; font-family: monospace; }
+      table.data { width: 100%; border-collapse: collapse; margin-top: 8px; }
+      table.data th, table.data td { border: 1px solid #000; padding: 5px; font-size: 10px; }
+      table.data th { background: #e5e7eb; font-weight: bold; text-transform: uppercase; }
+      .right { text-align: right; } .mono { font-family: monospace; } .bold { font-weight: bold; }
+      .tag { display: inline-block; padding: 1px 4px; border-radius: 3px; font-size: 8px; font-weight: bold; margin-left: 4px; }
+      .tag-deal { background: #fee2e2; color: #991b1b; } .tag-receipt { background: #dcfce7; color: #166534; }
+      @media print { @page { size: A4 portrait; margin: 8mm; } }
+    </style></head><body>
+      <div class="header"><div class="company-name">${compName}</div><div style="font-size:10px;">${compAddr} ${compPhone ? "| Ph: " + compPhone : ""}</div></div>
+      <div class="title-bar"><span>${modeTitle}</span><span>Period: ${rangeLabel}</span></div>
+      <table class="cards"><tr>
+        <td><div class="card-lbl">Opening Balance</div><div class="card-val">₹${formatIndianCurrency(Math.abs(report.openingBalance || 0))}</div></td>
+        <td><div class="card-lbl">Total Received (+)</div><div class="card-val" style="color:#15803d;">₹${formatIndianCurrency((report.totals?.principalAmt || 0) + (report.totals?.interestAmt || 0))}</div></td>
+        <td><div class="card-lbl">Total Paid Out (-)</div><div class="card-val" style="color:#b91c1c;">₹${formatIndianCurrency(Math.abs(report.totals?.payAmt || 0))}</div></td>
+        <td><div class="card-lbl">Closing Balance</div><div class="card-val" style="color:#b45309;">₹${formatIndianCurrency(Math.abs(report.closingBalance || 0))}</div></td>
+      </tr></table>
+      <table class="data"><thead><tr>
+        <th style="width:5%;text-align:center;">Sr</th><th style="width:30%;">Customer Name</th><th style="width:17%;">Ref / Deal No.</th>
+        <th style="width:12%;text-align:right;">Principal</th><th style="width:12%;text-align:right;">Interest</th>
+        <th style="width:12%;text-align:right;">Pay Amount</th><th style="width:14%;text-align:right;">Balance</th>
+      </tr></thead><tbody>${rowsHtml || "<tr><td colspan=\"7\" style=\"text-align:center;padding:16px;\">No transactions or deals found.</td></tr>"}</tbody>
+      <tfoot><tr>
+        <td colspan="3" style="text-align:right;padding-right:8px;font-weight:bold;">TOTAL:</td>
+        <td class="mono right">₹${formatIndianCurrency(report.totals?.principalAmt)}</td>
+        <td class="mono right">₹${formatIndianCurrency(report.totals?.interestAmt)}</td>
+        <td class="mono right">₹${formatIndianCurrency(report.totals?.payAmt)}</td>
+        <td class="mono right bold">₹${formatIndianCurrency(Math.abs(report.closingBalance || 0))}</td>
+      </tr></tfoot></table></body></html>`;
   };
 
   const buildRokadPrintHtml = (lang = reportLang) => {
@@ -375,7 +441,7 @@ const DayReport = () => {
     }
     const printWin = window.open("", "_blank");
     if (printWin) {
-      printWin.document.write(buildRokadPrintHtml(chosenLang));
+      printWin.document.write(reportFormat === "classic" ? buildClassicPrintHtml() : buildRokadPrintHtml(chosenLang));
       printWin.document.close();
       setTimeout(() => {
         printWin.focus();
@@ -388,10 +454,12 @@ const DayReport = () => {
 
   // Reliable PDF Export with Blob file fallback
   const handleDirectPrint = () => {
+    if (reportFormat === "classic") { executePrintWithLang(reportLang); return; }
     setExportPromptAction("print");
   };
 
   const handleDownloadPDF = () => {
+    if (reportFormat === "classic") { executePdfWithLang(reportLang); return; }
     setExportPromptAction("pdf");
   };
 
@@ -405,7 +473,7 @@ const DayReport = () => {
       const cleanFileName = `DayEndReport_${chosenLang}_${fromToDates.from}_to_${fromToDates.to}`.replace(/[^a-zA-Z0-9_-]/g, "_");
 
       const downloadBlob = () => {
-        const htmlContent = buildRokadPrintHtml(chosenLang);
+        const htmlContent = reportFormat === "classic" ? buildClassicPrintHtml() : buildRokadPrintHtml(chosenLang);
       const blob = new Blob([htmlContent], { type: "text/html" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -488,6 +556,22 @@ const DayReport = () => {
             <div className="flex items-center bg-slate-950 border border-slate-700 rounded-xl p-0.5 text-xs font-bold">
               <button
                 type="button"
+                onClick={() => setReportFormat("rokad")}
+                className={`px-3 py-1.5 rounded-lg transition-all ${reportFormat === "rokad" ? "bg-primary-600 text-white" : "text-slate-300 hover:text-white"}`}
+              >
+                Rokad (2-Col)
+              </button>
+              <button
+                type="button"
+                onClick={() => setReportFormat("classic")}
+                className={`px-3 py-1.5 rounded-lg transition-all ${reportFormat === "classic" ? "bg-primary-600 text-white" : "text-slate-300 hover:text-white"}`}
+              >
+                Classic (Old)
+              </button>
+            </div>
+            <div className="flex items-center bg-slate-950 border border-slate-700 rounded-xl p-0.5 text-xs font-bold">
+              <button
+                type="button"
                 onClick={() => setReportLang("hi")}
                 className={`px-3 py-1.5 rounded-lg transition-all ${reportLang === "hi" ? "bg-amber-500 text-slate-950" : "text-slate-300 hover:text-white"}`}
               >
@@ -545,8 +629,71 @@ const DayReport = () => {
               {(ROKAD_LABELS[reportLang] || ROKAD_LABELS.hi).reportTitle} &nbsp;|&nbsp; {(ROKAD_LABELS[reportLang] || ROKAD_LABELS.hi).dateFrom} : <span className="font-mono">{fmtDDMMYYYY(fromToDates.from)}</span> &nbsp;&nbsp; {(ROKAD_LABELS[reportLang] || ROKAD_LABELS.hi).dateTo} : <span className="font-mono">{fmtDDMMYYYY(fromToDates.to)}</span>
             </div>
 
-            {/* 2-Column Rokad Table: Left = Transactions (Jama), Right = Deals (Name) */}
-            {(() => {
+            {reportFormat === "classic" ? (
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-2 border border-black p-2 rounded-lg bg-gray-50 text-center font-mono">
+                  <div className="p-1">
+                    <div className="text-[9px] uppercase text-gray-600 font-bold font-sans">Opening Balance</div>
+                    <div className="text-xs sm:text-sm font-extrabold text-black mt-0.5">₹{formatIndianCurrency(Math.abs(report.openingBalance || 0))}</div>
+                  </div>
+                  <div className="p-1">
+                    <div className="text-[9px] uppercase text-gray-600 font-bold font-sans">Total Received (+)</div>
+                    <div className="text-xs sm:text-sm font-extrabold text-emerald-700 mt-0.5">₹{formatIndianCurrency((report.totals?.principalAmt || 0) + (report.totals?.interestAmt || 0))}</div>
+                  </div>
+                  <div className="p-1">
+                    <div className="text-[9px] uppercase text-gray-600 font-bold font-sans">Total Paid Out (-)</div>
+                    <div className="text-xs sm:text-sm font-extrabold text-red-700 mt-0.5">₹{formatIndianCurrency(Math.abs(report.totals?.payAmt || 0))}</div>
+                  </div>
+                  <div className="p-1">
+                    <div className="text-[9px] uppercase text-gray-600 font-bold font-sans">Closing Balance</div>
+                    <div className="text-xs sm:text-sm font-extrabold text-amber-700 mt-0.5">₹{formatIndianCurrency(Math.abs(report.closingBalance || 0))}</div>
+                  </div>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full border-collapse border border-black text-left text-[10px] sm:text-[11px]">
+                    <thead>
+                      <tr className="bg-gray-100 text-black font-bold uppercase text-[9px]">
+                        <th className="border border-black p-1.5 text-center w-[5%]">Sr</th>
+                        <th className="border border-black p-1.5 w-[28%]">Customer Name</th>
+                        <th className="border border-black p-1.5 w-[17%]">Ref / Deal No.</th>
+                        <th className="border border-black p-1.5 text-right w-[12.5%]">Principal</th>
+                        <th className="border border-black p-1.5 text-right w-[12.5%]">Interest</th>
+                        <th className="border border-black p-1.5 text-right w-[12.5%]">Pay Amount</th>
+                        <th className="border border-black p-1.5 text-right w-[12.5%]">Balance</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(report.rows || []).map((row, idx) => (
+                        <tr key={idx}>
+                          <td className="border border-gray-400 p-1.5 text-center font-mono">{row.serial}</td>
+                          <td className="border border-gray-400 p-1.5 font-bold">
+                            <div>{row.customerName || ""} <span className="text-[8.5px] px-1 rounded bg-gray-200">{row.type}</span></div>
+                            {row.customerFather && <div className="text-[9px] font-normal text-gray-700">S/o, W/o: {row.customerFather}</div>}
+                            {(row.customerAddress || row.customerMobile) && <div className="text-[8.5px] font-normal text-gray-600">{row.customerAddress} {row.customerMobile ? "| " + row.customerMobile : ""}</div>}
+                            {row.itemSummary && <div className="text-[9px] font-medium text-amber-900">{row.itemSummary}</div>}
+                          </td>
+                          <td className="border border-gray-400 p-1.5 font-mono">{row.refNo1 || ""}</td>
+                          <td className="border border-gray-400 p-1.5 text-right font-mono">{row.principalAmt > 0 ? `₹${formatIndianCurrency(row.principalAmt)}` : "—"}</td>
+                          <td className="border border-gray-400 p-1.5 text-right font-mono">{row.interestAmt > 0 ? `₹${formatIndianCurrency(row.interestAmt)}` : "—"}</td>
+                          <td className="border border-gray-400 p-1.5 text-right font-mono">{row.payAmt > 0 ? `₹${formatIndianCurrency(row.payAmt)}` : "—"}</td>
+                          <td className="border border-gray-400 p-1.5 text-right font-mono font-bold">₹{formatIndianCurrency(Math.abs(row.balance || 0))}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot>
+                      <tr className="bg-gray-100 font-bold border-t-2 border-black">
+                        <td colSpan="3" className="border border-black p-1.5 text-right">TOTAL:</td>
+                        <td className="border border-black p-1.5 text-right font-mono">₹{formatIndianCurrency(report.totals?.principalAmt)}</td>
+                        <td className="border border-black p-1.5 text-right font-mono">₹{formatIndianCurrency(report.totals?.interestAmt)}</td>
+                        <td className="border border-black p-1.5 text-right font-mono">₹{formatIndianCurrency(report.totals?.payAmt)}</td>
+                        <td className="border border-black p-1.5 text-right font-mono font-extrabold text-amber-800">₹{formatIndianCurrency(Math.abs(report.closingBalance || 0))}</td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </div>
+            ) : (
+            (() => {
               const rokad = buildRokadData(report);
               const renderParty = (r, isDeal = false) => (
                 <div>
@@ -676,7 +823,8 @@ const DayReport = () => {
                   </div>
                 </div>
               );
-            })()}
+            })()
+            )}
           </div>
         </div>
         
@@ -851,6 +999,26 @@ const DayReport = () => {
           )}
 
           <div>
+            <label className="block text-slate-400 font-semibold mb-1.5 text-xs">Format:</label>
+            <div className="flex items-center bg-slate-900 border border-slate-800 rounded-lg p-0.5 text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => setReportFormat("rokad")}
+                className={`px-3 py-1.5 rounded-md transition-all ${reportFormat === "rokad" ? "bg-primary-600 text-white" : "text-slate-400 hover:text-white"}`}
+              >
+                Rokad (2-Col)
+              </button>
+              <button
+                type="button"
+                onClick={() => setReportFormat("classic")}
+                className={`px-3 py-1.5 rounded-md transition-all ${reportFormat === "classic" ? "bg-primary-600 text-white" : "text-slate-400 hover:text-white"}`}
+              >
+                Classic (Old)
+              </button>
+            </div>
+          </div>
+
+          <div>
             <label className="block text-slate-400 font-semibold mb-1.5 text-xs">Language (भाषा):</label>
             <div className="flex items-center bg-slate-900 border border-slate-800 rounded-lg p-0.5 text-xs font-bold">
               <button
@@ -940,8 +1108,66 @@ const DayReport = () => {
             </div>
           </div>
 
-          {/* 2-Column Rokad View (Left: Transactions Jama, Right: Deals Name) */}
-          {(() => {
+          {reportFormat === "classic" ? (
+            <div className="overflow-x-auto border border-slate-850 rounded-xl">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-slate-900/40 border-b border-slate-800 text-[10px] text-slate-450 uppercase font-bold tracking-wider">
+                    <th className="py-3 px-4">Sr No.</th>
+                    <th className="py-3 px-4">Customer Name</th>
+                    <th className="py-3 px-4">Ref No.</th>
+                    <th className="py-3 px-4 text-right">Principal Amt</th>
+                    <th className="py-3 px-4 text-right">Interest Amt</th>
+                    <th className="py-3 px-4 text-right">Pay Amount</th>
+                    <th className="py-3 px-4 text-right">Balance</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-850 text-xs text-slate-300">
+                  {!report.rows || report.rows.length === 0 ? (
+                    <tr><td colSpan="7" className="py-8 text-center text-slate-500 italic">No transactions or deals found for this period.</td></tr>
+                  ) : (
+                    report.rows.map((row, idx) => (
+                      <tr key={idx} className="hover:bg-slate-900/20 transition-colors">
+                        <td className="py-3 px-4 font-mono text-slate-400">{row.serial}</td>
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-semibold text-slate-200">{row.customerName}</span>
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${row.type === "Deal" ? "bg-rose-900/30 text-rose-400 border border-rose-900/50" : "bg-emerald-900/30 text-emerald-400 border border-emerald-900/50"}`}>{row.type}</span>
+                          </div>
+                          {row.customerFather && <div className="text-xs text-slate-400 mt-0.5">S/o, W/o: <span className="text-slate-300 font-medium">{row.customerFather}</span></div>}
+                          {(row.customerAddress || row.customerMobile || row.customerCode) && (
+                            <div className="text-[11px] text-slate-450 mt-0.5 flex flex-wrap items-center gap-x-2">
+                              {row.customerAddress && <span>📍 {row.customerAddress}</span>}
+                              {row.customerMobile && <span>📞 {row.customerMobile}</span>}
+                              {row.customerCode && <span className="text-slate-400 font-mono">#{row.customerCode}</span>}
+                            </div>
+                          )}
+                          {row.itemSummary && <div className="text-[11px] text-amber-400/90 mt-1">📦 {row.itemSummary}</div>}
+                        </td>
+                        <td className="py-3 px-4 font-mono text-slate-350">{row.refNo1}</td>
+                        <td className="py-3 px-4 text-right font-mono text-rose-400">{row.principalAmt > 0 ? `₹${formatIndianCurrency(row.principalAmt)}` : "—"}</td>
+                        <td className="py-3 px-4 text-right font-mono text-primary-400">{row.interestAmt > 0 ? `₹${formatIndianCurrency(row.interestAmt)}` : "—"}</td>
+                        <td className="py-3 px-4 text-right font-mono text-emerald-400">{row.payAmt > 0 ? `₹${formatIndianCurrency(row.payAmt)}` : "—"}</td>
+                        <td className="py-3 px-4 text-right font-mono font-bold text-amber-500">₹{formatIndianCurrency(Math.abs(row.balance || 0))}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+                {report.rows && report.rows.length > 0 && (
+                  <tfoot>
+                    <tr className="bg-slate-900/60 border-t-2 border-slate-800 text-xs font-bold">
+                      <td colSpan="3" className="py-3 px-4 text-slate-450 uppercase tracking-wider">Period Total</td>
+                      <td className="py-3 px-4 text-right font-mono text-rose-400">₹{formatIndianCurrency(report.totals?.principalAmt)}</td>
+                      <td className="py-3 px-4 text-right font-mono text-primary-400">₹{formatIndianCurrency(report.totals?.interestAmt)}</td>
+                      <td className="py-3 px-4 text-right font-mono text-emerald-400">₹{formatIndianCurrency(report.totals?.payAmt)}</td>
+                      <td className="py-3 px-4 text-right font-mono font-bold text-amber-500">₹{formatIndianCurrency(Math.abs(report.closingBalance || 0))}</td>
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            </div>
+          ) : (
+          (() => {
             const rokad = buildRokadData(report);
             const L = ROKAD_LABELS[reportLang] || ROKAD_LABELS.hi;
             const renderPartyDark = (r, isDeal = false) => (
@@ -1077,7 +1303,8 @@ const DayReport = () => {
                 </div>
               </div>
             );
-          })()}
+          })()
+          )}
         </div>
       )}
 
