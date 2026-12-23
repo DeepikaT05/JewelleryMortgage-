@@ -595,41 +595,75 @@ const DealMaster = () => {
     });
   };
 
-  // Previous items history for the selected customer
+  // Previous items history for the selected customer (Settled deals only, grouped item-wise)
   const customerPreviousItems = React.useMemo(() => {
     if (!form.customerId) return [];
-    const pastDeals = (deals || []).filter(
-      d => String(d.customerId?._id || d.customerId) === String(form.customerId) && String(d._id) !== String(form._id || '')
+    const settledDeals = (deals || []).filter(
+      d =>
+        String(d.customerId?._id || d.customerId) === String(form.customerId) &&
+        String(d._id) !== String(form._id || '') &&
+        d.status === 'settled'
     );
-    const list = [];
-    pastDeals.forEach(d => {
+    const byItemMap = new Map();
+    settledDeals.forEach(d => {
       (d.items || []).forEach(it => {
-        if (!it?.itemName) return;
+        const cleanName = (it?.itemName || '').trim();
+        if (!cleanName) return;
+        const key = cleanName.toLowerCase();
         const gid = it.groupId?._id || it.groupId || '';
         const grpObj = groups.find(g => String(g._id) === String(gid));
-        list.push({
-          ...it,
-          groupId: gid,
-          groupName: it.groupId?.groupName || grpObj?.groupName || '',
+        const itemAmt = Number(it.estimatedValue || 0) || Number(d.dealAmount || 0);
+        const entryDetail = {
           dealNo: d.dealNo,
           dealDate: d.dealDate,
-          dealStatus: d.status
-        });
+          dealAmount: Number(d.dealAmount || 0),
+          estimatedValue: Number(it.estimatedValue || 0),
+          pcs: Number(it.pcs || 1),
+          grossWeight: Number(it.grossWeight || 0),
+          lessWeight: Number(it.lessWeight || 0),
+          netWeight: Number(it.netWeight || 0),
+          purityPercent: Number(it.purityPercent ?? 100),
+          rate: Number(it.rate || 0)
+        };
+
+        if (!byItemMap.has(key)) {
+          byItemMap.set(key, {
+            ...it,
+            itemName: cleanName,
+            groupId: gid,
+            groupName: it.groupId?.groupName || grpObj?.groupName || '',
+            dealNo: d.dealNo,
+            dealDate: d.dealDate,
+            dealStatus: 'settled',
+            latestDealAmount: Number(d.dealAmount || 0),
+            totalSettledAmount: itemAmt,
+            settledCount: 1,
+            historyEntries: [entryDetail]
+          });
+        } else {
+          const existing = byItemMap.get(key);
+          existing.settledCount += 1;
+          existing.totalSettledAmount = parseFloat((existing.totalSettledAmount + itemAmt).toFixed(2));
+          existing.historyEntries.push(entryDetail);
+        }
       });
     });
-    return list;
+    return Array.from(byItemMap.values());
   }, [deals, form.customerId, form._id, groups]);
 
   const handleUsePreviousItem = (prevIt) => {
     const gid = prevIt.groupId?._id || prevIt.groupId || groups[0]?._id || '';
     const grpObj = groups.find(g => String(g._id) === String(gid));
+    const catalogMatch = itemsCatalog.find(it => it.itemName === prevIt.itemName);
     const gross = Number(prevIt.grossWeight || 0);
     const less = Number(prevIt.lessWeight || 0);
     const net = parseFloat((gross - less).toFixed(3));
     const purity = Number(prevIt.purityPercent ?? 100);
     const pure = parseFloat((net * (purity / 100)).toFixed(3));
     const rate = Number(prevIt.rate || grpObj?.defaultRate || 0);
-    const estVal = parseFloat((pure * rate).toFixed(2));
+    const computed = parseFloat((pure * rate).toFixed(2));
+    const fallbackEst = Number(prevIt.estimatedValue || 0) || Number(prevIt.latestDealAmount || 0) || Number(catalogMatch?.estimateValue || 0);
+    const estVal = computed > 0 ? computed : fallbackEst;
 
     const newRow = {
       groupId: gid,
@@ -643,6 +677,7 @@ const DealMaster = () => {
       pureWeight: pure,
       rate: rate || '',
       estimatedValue: estVal,
+      catalogEstimateValue: Number(catalogMatch?.estimateValue || 0) || fallbackEst,
       imageUrl: prevIt.imageUrl || ''
     };
 
@@ -1602,19 +1637,19 @@ const DealMaster = () => {
               <h3 className="text-xs font-bold text-slate-350 uppercase tracking-wider">Group &amp; Item Details</h3>
             </div>
 
-            {/* Customer Previous Items History */}
+            {/* Customer Previous Items History (Settled Only, Item-Wise) */}
             {form.customerId && customerPreviousItems.length > 0 && (
               <div className="bg-amber-950/25 border border-amber-500/40 rounded-xl p-2.5 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-bold text-amber-300 uppercase tracking-wide">
-                    📦 Customer ke Purane Items (History: {customerPreviousItems.length})
+                    📦 Customer ke Purane Settled Items ({customerPreviousItems.length})
                   </span>
                   <span className="text-[10px] text-slate-400 italic">Click &quot;+ Use&quot; to add, ya niche naya item bharein</span>
                 </div>
-                <div className="max-h-36 overflow-y-auto space-y-1.5 pr-1">
+                <div className="max-h-40 overflow-y-auto space-y-1.5 pr-1">
                   {customerPreviousItems.map((pit, pIdx) => (
                     <div
-                      key={`${pit.dealNo}-${pIdx}`}
+                      key={`${pit.itemName}-${pIdx}`}
                       className="flex items-center justify-between gap-2 bg-slate-900/90 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs"
                     >
                       <div className="min-w-0 flex-1">
@@ -1625,17 +1660,18 @@ const DealMaster = () => {
                               {pit.groupName}
                             </span>
                           )}
-                          <span className="text-[10px] font-mono text-sky-400">Deal #{pit.dealNo}</span>
-                          <span className={`text-[9px] px-1.5 py-0.5 rounded uppercase font-bold ${
-                            pit.dealStatus === 'settled'
-                              ? 'bg-emerald-950 text-emerald-400 border border-emerald-500/30'
-                              : 'bg-amber-950 text-amber-400 border border-amber-500/30'
-                          }`}>
-                            {pit.dealStatus || 'active'}
+                          <span className="text-[9px] px-1.5 py-0.5 rounded uppercase font-bold bg-emerald-950 text-emerald-400 border border-emerald-500/30">
+                            {pit.settledCount > 1 ? `${pit.settledCount}x SETTLED` : 'SETTLED'}
+                          </span>
+                          <span className="text-[10.5px] font-mono font-extrabold text-emerald-300">
+                            ₹{formatIndianCurrency(pit.latestDealAmount || pit.estimatedValue || 0)}
                           </span>
                         </div>
                         <div className="text-[10px] text-slate-400 font-mono mt-0.5">
                           Pcs: {pit.pcs || 1} • Gross: {pit.grossWeight || 0}g • Net: {pit.netWeight || 0}g • Purity: {pit.purityPercent || 100}%
+                        </div>
+                        <div className="text-[9.5px] text-sky-400 font-mono mt-0.5">
+                          {(pit.historyEntries || []).map(h => `Deal #${h.dealNo} (₹${formatIndianCurrency(h.dealAmount)})`).join(' • ')}
                         </div>
                       </div>
                       {isEditMode && (
