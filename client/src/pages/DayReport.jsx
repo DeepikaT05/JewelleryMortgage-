@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import axios from "axios";
 import { formatIndianCurrency } from "../utils/format";
+import { toHindiText } from "../utils/hindiTranslit";
 import { 
   CalendarDays, 
   Printer, 
@@ -49,24 +50,26 @@ const fmtDDMMYYYY = (d) => {
   return `${dd}/${mm}/${yyyy}`;
 };
 
+const trText = (str, lang) => (lang === "hi" ? toHindiText(str) : (str || ""));
+
 const ROKAD_LABELS = {
   hi: {
     reportTitle: "दैनिक समापन रिपोर्ट (रोकड़)",
     dateFrom: "दिनांक से",
     dateTo: "तक",
     amt: "रकम",
-    opeBala: "प्रारंभिक शेष (Opening Balance)",
-    rahanJama: "रहन खाते जमा (लेनदेन)",
+    opeBala: "प्रारंभिक शेष",
+    rahanJama: "रहन खाते जमा",
     noRahanJama: "कोई मूलधन जमा नहीं",
     rahanJamaTotal: "रहन खाते का कुल",
     byajJama: "ब्याज खाते जमा",
     noByajJama: "कोई ब्याज जमा नहीं",
     byajTotal: "ब्याज कुल",
     total: "कुल योग",
-    rahanName: "रहन खाते नाम (सौदे / डील)",
+    rahanName: "रहन खाते नाम (सौदे)",
     noDeals: "कोई नया सौदा नहीं",
     rahanNameTotal: "रहन खाते नाम का कुल",
-    closingBal: "अंतिम शेष (Closing Balance)",
+    closingBal: "अंतिम शेष",
     rightBalanceTotal: "कुल योग (डील + अंतिम शेष)"
   },
   en: {
@@ -220,21 +223,28 @@ const DayReport = () => {
     setIsPreviewMode(true);
   };
 
-  const renderPartyCellHtml = (r, isDeal = false) => `
+  const renderPartyCellHtml = (r, isDeal = false, lang = reportLang) => {
+    const isHi = lang === "hi";
+    const dealLbl = isHi ? "डील" : "Deal";
+    const fatherLbl = isHi ? "पिता/पति:" : "S/o, W/o:";
+    const phLbl = isHi ? "मो.:" : "Ph:";
+    const idLbl = isHi ? "आईडी:" : "ID:";
+    return `
     <div style="font-weight:700;color:#000;">
-      ${r.customerName || ""}
+      ${trText(r.customerName || "", lang)}
       ${!isDeal && r.refNo1 ? `<span style="font-family:monospace;font-size:9.5px;color:#444;"> (#${r.refNo1})</span>` : ""}
-      ${isDeal && r.refNo2 ? `<span style="font-family:monospace;font-size:9.5px;color:#444;"> (Deal #${r.refNo2})</span>` : ""}
+      ${isDeal && r.refNo2 ? `<span style="font-family:monospace;font-size:9.5px;color:#444;"> (${dealLbl} #${r.refNo2})</span>` : ""}
     </div>
-    ${r.customerFather ? `<div style="font-size:9.5px;color:#222;">S/o, W/o: <strong>${r.customerFather}</strong></div>` : ""}
+    ${r.customerFather ? `<div style="font-size:9.5px;color:#222;">${fatherLbl} <strong>${trText(r.customerFather, lang)}</strong></div>` : ""}
     ${(r.customerAddress || r.customerMobile || r.customerCode) ? `
       <div style="font-size:9px;color:#444;">
-        ${r.customerAddress ? `<span>${r.customerAddress}</span> ` : ""}
-        ${r.customerMobile ? `<span>| Ph: ${r.customerMobile}</span> ` : ""}
-        ${r.customerCode ? `<span>(ID: #${r.customerCode})</span>` : ""}
+        ${r.customerAddress ? `<span>${trText(r.customerAddress, lang)}</span> ` : ""}
+        ${r.customerMobile ? `<span>| ${phLbl} ${r.customerMobile}</span> ` : ""}
+        ${r.customerCode ? `<span>(${idLbl} #${r.customerCode})</span>` : ""}
       </div>` : ""}
-    ${r.itemSummary ? `<div style="font-size:9.5px;color:#78350f;font-weight:600;margin-top:1px;">${r.itemSummary}</div>` : ""}
+    ${r.itemSummary ? `<div style="font-size:9.5px;color:#78350f;font-weight:600;margin-top:1px;">${trText(r.itemSummary, lang)}</div>` : ""}
   `;
+  };
 
   const buildRokadPrintHtml = (lang = reportLang) => {
     const L = ROKAD_LABELS[lang] || ROKAD_LABELS.hi;
@@ -249,7 +259,7 @@ const DayReport = () => {
       ? rokad.rahanJamaRows.map(r => `
           <tr>
             <td class="amt">${formatIndianCurrency(r.principalAmt)}</td>
-            <td>${renderPartyCellHtml(r, false)}</td>
+            <td>${renderPartyCellHtml(r, false, lang)}</td>
           </tr>`).join("")
       : `<tr><td class="amt">0.00</td><td style="color:#666;font-style:italic;">No Principal Jama</td></tr>`;
 
@@ -257,7 +267,7 @@ const DayReport = () => {
       ? rokad.byajJamaRows.map(r => `
           <tr>
             <td class="amt">${formatIndianCurrency(r.interestAmt)}</td>
-            <td>${renderPartyCellHtml(r, false)}</td>
+            <td>${renderPartyCellHtml(r, false, lang)}</td>
           </tr>`).join("")
       : `<tr><td class="amt">0.00</td><td style="color:#666;font-style:italic;">No Byaj Jama</td></tr>`;
 
@@ -265,7 +275,7 @@ const DayReport = () => {
       ? rokad.dealOutRows.map(r => `
           <tr>
             <td class="amt">${formatIndianCurrency(r.payAmt)}</td>
-            <td>${renderPartyCellHtml(r, r.type === "Deal")}</td>
+            <td>${renderPartyCellHtml(r, r.type === "Deal", lang)}</td>
           </tr>`).join("")
       : `<tr><td class="amt">0.00</td><td style="color:#666;font-style:italic;">No Deals Issued</td></tr>`;
 
@@ -294,8 +304,8 @@ const DayReport = () => {
         </head>
         <body>
           <div class="header">
-            <div class="company">${compName}</div>
-            <div style="font-size:10px;color:#333;">${compAddr} ${compPhone ? "| Ph: " + compPhone : ""}</div>
+            <div class="company">${trText(compName, lang)}</div>
+            <div style="font-size:10px;color:#333;">${trText(compAddr, lang)} ${compPhone ? (lang === "hi" ? "| फ़ोन: " : "| Ph: ") + compPhone : ""}</div>
           </div>
           <div class="date-bar">${L.reportTitle} &nbsp;|&nbsp; ${L.dateFrom} : ${fromStr} &nbsp;&nbsp; ${L.dateTo} : ${toStr}</div>
           <div class="rokad-wrap">
@@ -526,8 +536,8 @@ const DayReport = () => {
           >
             {/* Header */}
             <div className="text-center border-b-2 border-black pb-2">
-              <h1 className="text-lg sm:text-xl font-extrabold uppercase tracking-wider text-black">{compName}</h1>
-              <p className="text-[10px] text-gray-700 mt-0.5">{compAddr} {compPhone ? `| Phone: ${compPhone}` : ''}</p>
+              <h1 className="text-lg sm:text-xl font-extrabold uppercase tracking-wider text-black">{trText(compName, reportLang)}</h1>
+              <p className="text-[10px] text-gray-700 mt-0.5">{trText(compAddr, reportLang)} {compPhone ? `| ${reportLang === "hi" ? "फ़ोन:" : "Phone:"} ${compPhone}` : ""}</p>
             </div>
 
             {/* DATE FROM ... TO ... Bar */}
@@ -541,22 +551,22 @@ const DayReport = () => {
               const renderParty = (r, isDeal = false) => (
                 <div>
                   <div className="font-bold text-black">
-                    {r.customerName || ""}
+                    {trText(r.customerName || "", reportLang)}
                     {!isDeal && r.refNo1 && <span className="font-mono text-[9.5px] text-gray-600"> (#{r.refNo1})</span>}
-                    {isDeal && r.refNo2 && <span className="font-mono text-[9.5px] text-gray-600"> (Deal #{r.refNo2})</span>}
+                    {isDeal && r.refNo2 && <span className="font-mono text-[9.5px] text-gray-600"> ({reportLang === "hi" ? "डील" : "Deal"} #{r.refNo2})</span>}
                   </div>
                   {r.customerFather && (
-                    <div className="text-[9.5px] text-gray-800">S/o, W/o: <span className="font-semibold">{r.customerFather}</span></div>
+                    <div className="text-[9.5px] text-gray-800">{reportLang === "hi" ? "पिता/पति:" : "S/o, W/o:"} <span className="font-semibold">{trText(r.customerFather, reportLang)}</span></div>
                   )}
                   {(r.customerAddress || r.customerMobile || r.customerCode) && (
                     <div className="text-[9px] text-gray-700">
-                      {r.customerAddress && <span>{r.customerAddress} </span>}
-                      {r.customerMobile && <span>| Ph: {r.customerMobile} </span>}
-                      {r.customerCode && <span>(ID: #{r.customerCode})</span>}
+                      {r.customerAddress && <span>{trText(r.customerAddress, reportLang)} </span>}
+                      {r.customerMobile && <span>| {reportLang === "hi" ? "मो.:" : "Ph:"} {r.customerMobile} </span>}
+                      {r.customerCode && <span>({reportLang === "hi" ? "आईडी:" : "ID:"} #{r.customerCode})</span>}
                     </div>
                   )}
                   {r.itemSummary && (
-                    <div className="text-[9.5px] font-semibold text-amber-900 mt-0.5">{r.itemSummary}</div>
+                    <div className="text-[9.5px] font-semibold text-amber-900 mt-0.5">{trText(r.itemSummary, reportLang)}</div>
                   )}
                 </div>
               );
@@ -937,22 +947,22 @@ const DayReport = () => {
             const renderPartyDark = (r, isDeal = false) => (
               <div>
                 <div className="font-bold text-slate-100">
-                  {r.customerName || ""}
+                  {trText(r.customerName || "", reportLang)}
                   {!isDeal && r.refNo1 && <span className="font-mono text-[10px] text-emerald-400"> (#{r.refNo1})</span>}
-                  {isDeal && r.refNo2 && <span className="font-mono text-[10px] text-sky-400"> (Deal #{r.refNo2})</span>}
+                  {isDeal && r.refNo2 && <span className="font-mono text-[10px] text-sky-400"> ({reportLang === "hi" ? "डील" : "Deal"} #{r.refNo2})</span>}
                 </div>
                 {r.customerFather && (
-                  <div className="text-[11px] text-slate-400">S/o, W/o: <span className="text-slate-200 font-medium">{r.customerFather}</span></div>
+                  <div className="text-[11px] text-slate-400">{reportLang === "hi" ? "पिता/पति:" : "S/o, W/o:"} <span className="text-slate-200 font-medium">{trText(r.customerFather, reportLang)}</span></div>
                 )}
                 {(r.customerAddress || r.customerMobile || r.customerCode) && (
                   <div className="text-[10px] text-slate-400 flex flex-wrap gap-x-2">
-                    {r.customerAddress && <span>📍 {r.customerAddress}</span>}
+                    {r.customerAddress && <span>📍 {trText(r.customerAddress, reportLang)}</span>}
                     {r.customerMobile && <span>📞 {r.customerMobile}</span>}
-                    {r.customerCode && <span className="font-mono">(ID: #{r.customerCode})</span>}
+                    {r.customerCode && <span className="font-mono">({reportLang === "hi" ? "आईडी:" : "ID:"} #{r.customerCode})</span>}
                   </div>
                 )}
                 {r.itemSummary && (
-                  <div className="text-[10.5px] text-amber-400 mt-0.5 font-medium">📦 {r.itemSummary}</div>
+                  <div className="text-[10.5px] text-amber-400 mt-0.5 font-medium">📦 {trText(r.itemSummary, reportLang)}</div>
                 )}
               </div>
             );
