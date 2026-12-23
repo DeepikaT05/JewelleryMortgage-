@@ -23,6 +23,57 @@ const AccountingGroup = () => {
   const [toast, setToast] = useState(null);
   const [loading, setLoading] = useState(false);
 
+  // Admin Ledger Modification state
+  const [showModifyCustModal, setShowModifyCustModal] = useState(false);
+  const [modifyCustSaving, setModifyCustSaving] = useState(false);
+  const [modifyCustForm, setModifyCustForm] = useState({
+    _id: '', name: '', customerCode: '', mobile: '', address: '', area: ''
+  });
+  const isAdminUser = (() => {
+    try {
+      const u = JSON.parse(localStorage.getItem('currentUser') || '{}');
+      return u?.role === 'admin' || u?.role === 'super admin';
+    } catch { return false; }
+  })();
+
+  const handleOpenModifyCust = (c) => {
+    setModifyCustForm({
+      _id: c._id,
+      name: c.name || '',
+      customerCode: c.customerCode || '',
+      mobile: c.mobile || '',
+      address: c.address || '',
+      area: c.area || ''
+    });
+    setShowModifyCustModal(true);
+  };
+
+  const handleSaveModifyCust = async (e) => {
+    e.preventDefault();
+    if (!modifyCustForm.name.trim()) {
+      triggerToast('Name is required', 'error');
+      return;
+    }
+    setModifyCustSaving(true);
+    try {
+      const res = await axios.put(`/api/customers/${modifyCustForm._id}`, {
+        name: modifyCustForm.name.trim(),
+        customerCode: modifyCustForm.customerCode ? Number(modifyCustForm.customerCode) || modifyCustForm.customerCode : undefined,
+        mobile: modifyCustForm.mobile.trim(),
+        address: modifyCustForm.address.trim(),
+        area: modifyCustForm.area.trim()
+      });
+      setCustomers(prev => prev.map(item => String(item._id) === String(res.data._id) ? { ...item, ...res.data } : item));
+      setSelectedCustomerModal(prev => prev ? { ...prev, ...res.data } : prev);
+      setShowModifyCustModal(false);
+      triggerToast('Ledger details updated successfully!');
+    } catch (err) {
+      triggerToast(err.response?.data?.message || 'Error updating ledger details', 'error');
+    } finally {
+      setModifyCustSaving(false);
+    }
+  };
+
   // Filter States
   const [customers, setCustomers] = useState([]);
   const [selectedCustomerId, setSelectedCustomerId] = useState('all');
@@ -652,6 +703,91 @@ const AccountingGroup = () => {
       </div>
 
       {/* CUSTOMER DETAILS & STATEMENT POPUP MODAL */}
+      {showModifyCustModal && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 font-sans">
+          <div className="bg-slate-900 border-2 border-amber-500/70 rounded-2xl max-w-md w-full shadow-2xl overflow-hidden">
+            <div className="bg-slate-950 px-5 py-3.5 border-b border-slate-800 flex justify-between items-center">
+              <h3 className="text-sm font-black text-amber-400 uppercase tracking-wider">
+                Modify Ledger (Name / No. Correction)
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowModifyCustModal(false)}
+                className="p-1 text-slate-400 hover:text-white rounded-lg"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveModifyCust} className="p-5 space-y-3 text-xs">
+              <div>
+                <label className="block text-slate-300 font-bold mb-1">Customer / Ledger Name *</label>
+                <input
+                  type="text"
+                  required
+                  value={modifyCustForm.name}
+                  onChange={(e) => setModifyCustForm(prev => ({ ...prev, name: e.target.value }))}
+                  className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-lg text-slate-100 font-bold focus:outline-none focus:border-amber-400"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-300 font-bold mb-1">Customer Code / No.</label>
+                  <input
+                    type="text"
+                    value={modifyCustForm.customerCode}
+                    onChange={(e) => setModifyCustForm(prev => ({ ...prev, customerCode: e.target.value }))}
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-lg text-slate-100 font-mono focus:outline-none focus:border-amber-400"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-300 font-bold mb-1">Mobile No.</label>
+                  <input
+                    type="text"
+                    value={modifyCustForm.mobile}
+                    onChange={(e) => setModifyCustForm(prev => ({ ...prev, mobile: e.target.value }))}
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-lg text-slate-100 font-mono focus:outline-none focus:border-amber-400"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-slate-300 font-bold mb-1">Station / Area</label>
+                <input
+                  type="text"
+                  value={modifyCustForm.area}
+                  onChange={(e) => setModifyCustForm(prev => ({ ...prev, area: e.target.value }))}
+                  className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-lg text-slate-100 focus:outline-none focus:border-amber-400"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-300 font-bold mb-1">Address</label>
+                <input
+                  type="text"
+                  value={modifyCustForm.address}
+                  onChange={(e) => setModifyCustForm(prev => ({ ...prev, address: e.target.value }))}
+                  className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-lg text-slate-100 focus:outline-none focus:border-amber-400"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setShowModifyCustModal(false)}
+                  className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg font-bold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={modifyCustSaving}
+                  className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-lg font-black disabled:opacity-50"
+                >
+                  {modifyCustSaving ? 'Saving...' : 'Save Correction'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {selectedCustomerModal && (() => {
         const c = selectedCustomerModal;
         const stmt = getCustomerStatement(c);
@@ -669,15 +805,26 @@ const AccountingGroup = () => {
                     {c.name}
                   </h3>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedCustomerModal(null)}
-                  className="p-1.5 text-white hover:bg-slate-800 rounded-lg transition-all"
-                  style={{ color: '#ffffff' }}
-                  title="Close (Esc)"
-                >
-                  <X className="h-5 w-5" />
-                </button>
+                <div className="flex items-center space-x-2">
+                  {isAdminUser && (
+                    <button
+                      type="button"
+                      onClick={() => handleOpenModifyCust(c)}
+                      className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-lg text-xs font-black uppercase tracking-wide shadow cursor-pointer"
+                    >
+                      ✏️ Modify Ledger
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCustomerModal(null)}
+                    className="p-1.5 text-white hover:bg-slate-800 rounded-lg transition-all"
+                    style={{ color: '#ffffff' }}
+                    title="Close (Esc)"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                </div>
               </div>
 
               {/* Customer Master Details Bar */}

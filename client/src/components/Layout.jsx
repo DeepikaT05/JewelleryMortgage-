@@ -199,6 +199,85 @@ const Layout = ({ children }) => {
   // Active ledger item for statement
   const [selectedLedgerItem, setSelectedLedgerItem] = useState(null);
 
+  // Admin Ledger Modification (Name / No. Correction) Modal
+  const [showModifyLedgerModal, setShowModifyLedgerModal] = useState(false);
+  const [modifyLedgerSaving, setModifyLedgerSaving] = useState(false);
+  const [modifyLedgerForm, setModifyLedgerForm] = useState({
+    id: '',
+    target: '',
+    name: '',
+    code: '',
+    mobile: '',
+    address: '',
+    area: '',
+    group: '',
+    openingBalance: 0
+  });
+
+  const isAdminUser = currentUser?.role === 'admin' || currentUser?.role === 'super admin';
+
+  const handleOpenModifyLedger = (item) => {
+    if (!item || !item.rawId || !isAdminUser) return;
+    setModifyLedgerForm({
+      id: item.rawId,
+      target: item.target,
+      name: item.name || '',
+      code: (item.code || '').replace(/^#/, ''),
+      mobile: item.mobile || '',
+      address: item.address || '',
+      area: item.area || '',
+      group: item.group || 'general',
+      openingBalance: Number(item.opening || 0)
+    });
+    setShowModifyLedgerModal(true);
+  };
+
+  const handleSaveModifyLedger = async (e) => {
+    e.preventDefault();
+    if (!modifyLedgerForm.name.trim()) {
+      alert('Ledger Name cannot be empty');
+      return;
+    }
+    setModifyLedgerSaving(true);
+    try {
+      if (modifyLedgerForm.target === 'customer') {
+        await axios.put(`/api/customers/${modifyLedgerForm.id}`, {
+          name: modifyLedgerForm.name.trim(),
+          mobile: modifyLedgerForm.mobile.trim(),
+          customerCode: modifyLedgerForm.code ? Number(modifyLedgerForm.code) || modifyLedgerForm.code : undefined,
+          address: modifyLedgerForm.address.trim(),
+          area: modifyLedgerForm.area.trim()
+        });
+      } else if (modifyLedgerForm.target === 'bankLedger') {
+        await axios.put(`/api/ledgers/${modifyLedgerForm.id}`, {
+          name: modifyLedgerForm.name.trim(),
+          group: modifyLedgerForm.group,
+          openingBalance: Number(modifyLedgerForm.openingBalance || 0)
+        });
+      } else if (modifyLedgerForm.target === 'customerGroup') {
+        await axios.put(`/api/customer-groups/${modifyLedgerForm.id}`, {
+          groupName: modifyLedgerForm.name.trim(),
+          groupCode: modifyLedgerForm.code.trim(),
+          description: modifyLedgerForm.area.trim()
+        });
+      } else if (modifyLedgerForm.target === 'supplier') {
+        await axios.put(`/api/suppliers/${modifyLedgerForm.id}`, {
+          name: modifyLedgerForm.name.trim(),
+          mobile: modifyLedgerForm.mobile.trim(),
+          address: modifyLedgerForm.address.trim()
+        });
+      }
+      setShowModifyLedgerModal(false);
+      await fetchCombinedLedgersList();
+      fetchLedgers();
+    } catch (err) {
+      console.error('Error modifying ledger:', err);
+      alert(err.response?.data?.message || 'Error updating ledger details');
+    } finally {
+      setModifyLedgerSaving(false);
+    }
+  };
+
   // Date Range Prompt States (Screen 2)
   const getFYStart = () => {
     const now = new Date();
@@ -3020,10 +3099,22 @@ const Layout = ({ children }) => {
                     {/* Right: Marg ERP Status Panel (4 Cols) */}
                     <div className="lg:col-span-4 bg-slate-900 p-5 flex flex-col justify-between overflow-y-auto space-y-4 text-xs md:text-sm border-l border-slate-800">
                       <div className="space-y-4">
-                        <div className="border-b border-slate-800 pb-3">
-                          <span className="text-xs text-emerald-400 font-bold uppercase tracking-wider block">Current Status</span>
-                          <span className="text-base font-bold text-white uppercase block mt-1">{activeLedger.name || 'CASH'}</span>
-                          <span className="text-xs text-slate-400 font-mono block">{activeLedger.type} • {activeLedger.code}</span>
+                        <div className="border-b border-slate-800 pb-3 flex items-start justify-between gap-2">
+                          <div>
+                            <span className="text-xs text-emerald-400 font-bold uppercase tracking-wider block">Current Status</span>
+                            <span className="text-base font-bold text-white uppercase block mt-1">{activeLedger.name || 'CASH'}</span>
+                            <span className="text-xs text-slate-400 font-mono block">{activeLedger.type} • {activeLedger.code}</span>
+                          </div>
+                          {isAdminUser && activeLedger?.rawId && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenModifyLedger(activeLedger)}
+                              className="px-2.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-lg text-[11px] font-black uppercase tracking-wide shadow cursor-pointer shrink-0"
+                              title="Admin: Modify Ledger Name / No."
+                            >
+                              ✏️ Modify
+                            </button>
+                          )}
                         </div>
 
                         <div className="space-y-2.5 font-mono text-xs md:text-sm">
@@ -3279,6 +3370,115 @@ const Layout = ({ children }) => {
           </div>
         );
       })()}
+
+      {/* ADMIN LEDGER MODIFICATION (NAME / NO. CORRECTION) MODAL */}
+      {showModifyLedgerModal && (
+        <div className="fixed inset-0 z-[130] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 font-sans">
+          <div className="bg-slate-900 border-2 border-amber-500/70 rounded-2xl max-w-md w-full shadow-2xl overflow-hidden">
+            <div className="bg-slate-950 px-5 py-3.5 border-b border-slate-800 flex justify-between items-center">
+              <div>
+                <h3 className="text-sm font-black text-amber-400 uppercase tracking-wider">
+                  Modify Ledger (Name / No. Correction)
+                </h3>
+                <p className="text-[11px] text-slate-400">Admin Ledger Correction</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowModifyLedgerModal(false)}
+                className="p-1 text-slate-400 hover:text-white rounded-lg"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveModifyLedger} className="p-5 space-y-3 text-xs">
+              <div>
+                <label className="block text-slate-300 font-bold mb-1">Ledger Name *</label>
+                <input
+                  type="text"
+                  required
+                  value={modifyLedgerForm.name}
+                  onChange={(e) => setModifyLedgerForm(prev => ({ ...prev, name: e.target.value }))}
+                  className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-lg text-slate-100 font-bold focus:outline-none focus:border-amber-400"
+                />
+              </div>
+              {(modifyLedgerForm.target === 'customer' || modifyLedgerForm.target === 'customerGroup') && (
+                <div>
+                  <label className="block text-slate-300 font-bold mb-1">Code / No.</label>
+                  <input
+                    type="text"
+                    value={modifyLedgerForm.code}
+                    onChange={(e) => setModifyLedgerForm(prev => ({ ...prev, code: e.target.value }))}
+                    placeholder="e.g. 101"
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-lg text-slate-100 font-mono focus:outline-none focus:border-amber-400"
+                  />
+                </div>
+              )}
+              {(modifyLedgerForm.target === 'customer' || modifyLedgerForm.target === 'supplier') && (
+                <>
+                  <div>
+                    <label className="block text-slate-300 font-bold mb-1">Mobile / Phone No.</label>
+                    <input
+                      type="text"
+                      value={modifyLedgerForm.mobile}
+                      onChange={(e) => setModifyLedgerForm(prev => ({ ...prev, mobile: e.target.value }))}
+                      placeholder="10-digit mobile no."
+                      className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-lg text-slate-100 font-mono focus:outline-none focus:border-amber-400"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-300 font-bold mb-1">Address</label>
+                    <input
+                      type="text"
+                      value={modifyLedgerForm.address}
+                      onChange={(e) => setModifyLedgerForm(prev => ({ ...prev, address: e.target.value }))}
+                      className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-lg text-slate-100 focus:outline-none focus:border-amber-400"
+                    />
+                  </div>
+                </>
+              )}
+              {modifyLedgerForm.target === 'customer' && (
+                <div>
+                  <label className="block text-slate-300 font-bold mb-1">Station / Area</label>
+                  <input
+                    type="text"
+                    value={modifyLedgerForm.area}
+                    onChange={(e) => setModifyLedgerForm(prev => ({ ...prev, area: e.target.value }))}
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-lg text-slate-100 focus:outline-none focus:border-amber-400"
+                  />
+                </div>
+              )}
+              {modifyLedgerForm.target === 'bankLedger' && (
+                <div>
+                  <label className="block text-slate-300 font-bold mb-1">Opening Balance (₹)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={modifyLedgerForm.openingBalance}
+                    onChange={(e) => setModifyLedgerForm(prev => ({ ...prev, openingBalance: Number(e.target.value || 0) }))}
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-lg text-slate-100 font-mono focus:outline-none focus:border-amber-400"
+                  />
+                </div>
+              )}
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setShowModifyLedgerModal(false)}
+                  className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg font-bold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={modifyLedgerSaving}
+                  className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-lg font-black disabled:opacity-50"
+                >
+                  {modifyLedgerSaving ? 'Saving...' : 'Save Correction'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

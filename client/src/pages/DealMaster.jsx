@@ -593,6 +593,71 @@ const DealMaster = () => {
     });
   };
 
+  // Previous items history for the selected customer
+  const customerPreviousItems = React.useMemo(() => {
+    if (!form.customerId) return [];
+    const pastDeals = (deals || []).filter(
+      d => String(d.customerId?._id || d.customerId) === String(form.customerId) && String(d._id) !== String(form._id || '')
+    );
+    const list = [];
+    pastDeals.forEach(d => {
+      (d.items || []).forEach(it => {
+        if (!it?.itemName) return;
+        const gid = it.groupId?._id || it.groupId || '';
+        const grpObj = groups.find(g => String(g._id) === String(gid));
+        list.push({
+          ...it,
+          groupId: gid,
+          groupName: it.groupId?.groupName || grpObj?.groupName || '',
+          dealNo: d.dealNo,
+          dealDate: d.dealDate,
+          dealStatus: d.status
+        });
+      });
+    });
+    return list;
+  }, [deals, form.customerId, form._id, groups]);
+
+  const handleUsePreviousItem = (prevIt) => {
+    const gid = prevIt.groupId?._id || prevIt.groupId || groups[0]?._id || '';
+    const grpObj = groups.find(g => String(g._id) === String(gid));
+    const gross = Number(prevIt.grossWeight || 0);
+    const less = Number(prevIt.lessWeight || 0);
+    const net = parseFloat((gross - less).toFixed(3));
+    const purity = Number(prevIt.purityPercent ?? 100);
+    const pure = parseFloat((net * (purity / 100)).toFixed(3));
+    const rate = Number(prevIt.rate || grpObj?.defaultRate || 0);
+    const estVal = parseFloat((pure * rate).toFixed(2));
+
+    const newRow = {
+      groupId: gid,
+      itemName: prevIt.itemName || '',
+      pcs: prevIt.pcs || 1,
+      remarks: prevIt.remarks || '',
+      grossWeight: prevIt.grossWeight || '',
+      lessWeight: prevIt.lessWeight || '',
+      netWeight: net,
+      purityPercent: purity,
+      pureWeight: pure,
+      rate: rate || '',
+      estimatedValue: estVal,
+      imageUrl: prevIt.imageUrl || ''
+    };
+
+    const currentItems = [...(form.items || [])];
+    if (
+      currentItems.length === 1 &&
+      !currentItems[0].itemName &&
+      !currentItems[0].grossWeight
+    ) {
+      currentItems[0] = newRow;
+    } else {
+      currentItems.push(newRow);
+    }
+    recomputeTotals(currentItems);
+    triggerToast(`Added "${prevIt.itemName}" (${net}g) from Deal #${prevIt.dealNo}`);
+  };
+
   const handleAddNewDeal = async () => {
     const yy = new Date().getFullYear().toString().slice(-2);
     const mm = String(new Date().getMonth() + 1).padStart(2, '0');
@@ -1534,6 +1599,57 @@ const DealMaster = () => {
             <div className="flex justify-between items-center border-b border-slate-855 pb-2">
               <h3 className="text-xs font-bold text-slate-350 uppercase tracking-wider">Group &amp; Item Details</h3>
             </div>
+
+            {/* Customer Previous Items History */}
+            {form.customerId && customerPreviousItems.length > 0 && (
+              <div className="bg-amber-950/25 border border-amber-500/40 rounded-xl p-2.5 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold text-amber-300 uppercase tracking-wide">
+                    📦 Customer ke Purane Items (History: {customerPreviousItems.length})
+                  </span>
+                  <span className="text-[10px] text-slate-400 italic">Click &quot;+ Use&quot; to add, ya niche naya item bharein</span>
+                </div>
+                <div className="max-h-36 overflow-y-auto space-y-1.5 pr-1">
+                  {customerPreviousItems.map((pit, pIdx) => (
+                    <div
+                      key={`${pit.dealNo}-${pIdx}`}
+                      className="flex items-center justify-between gap-2 bg-slate-900/90 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-bold text-amber-200 truncate">{pit.itemName}</span>
+                          {pit.groupName && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-semibold">
+                              {pit.groupName}
+                            </span>
+                          )}
+                          <span className="text-[10px] font-mono text-sky-400">Deal #{pit.dealNo}</span>
+                          <span className={`text-[9px] px-1.5 py-0.5 rounded uppercase font-bold ${
+                            pit.dealStatus === 'settled'
+                              ? 'bg-emerald-950 text-emerald-400 border border-emerald-500/30'
+                              : 'bg-amber-950 text-amber-400 border border-amber-500/30'
+                          }`}>
+                            {pit.dealStatus || 'active'}
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-slate-400 font-mono mt-0.5">
+                          Pcs: {pit.pcs || 1} • Gross: {pit.grossWeight || 0}g • Net: {pit.netWeight || 0}g • Purity: {pit.purityPercent || 100}%
+                        </div>
+                      </div>
+                      {isEditMode && (
+                        <button
+                          type="button"
+                          onClick={() => handleUsePreviousItem(pit)}
+                          className="shrink-0 px-2.5 py-1 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-md text-[11px] transition-colors cursor-pointer"
+                        >
+                          + Use
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="space-y-3">
               {form.items.length === 0 ? (

@@ -76,6 +76,7 @@ const Transaction = () => {
   };
 
   const [form, setForm] = useState(blankForm);
+  const [paymentModeType, setPaymentModeType] = useState('full_settlement'); // 'interest_only' | 'full_settlement' | 'custom'
 
   // Print Profile
   const [printProfile, setPrintProfile] = useState(null);
@@ -181,6 +182,13 @@ const Transaction = () => {
 
     setLastSavedTransactionId(t._id);
     setIsEditMode(true);
+    if ((t.principle?.amountPaid || 0) === 0 && !t.isSettlement) {
+      setPaymentModeType('interest_only');
+    } else if (t.isSettlement || t.status === 'settled') {
+      setPaymentModeType('full_settlement');
+    } else {
+      setPaymentModeType('custom');
+    }
 
     const custObj = customers.find(c => c._id === cId) || (typeof t.customerId === 'object' ? t.customerId : null);
     if (custObj) {
@@ -260,8 +268,9 @@ const Transaction = () => {
     return () => window.removeEventListener('keydown', handleGlobalKeyDown, true);
   }, [location.state, custFocusField, showLookupModal]);
 
-  const triggerAutoCalc = async (dealId, dateStr) => {
+  const triggerAutoCalc = async (dealId, dateStr, overrideMode) => {
     if (!dealId || !dateStr) return;
+    const activeMode = overrideMode || paymentModeType;
     const myReqId = ++calcReqId.current; // bump and capture current id
     try {
       const res = await axios.post('/api/transactions/calculate', {
@@ -273,13 +282,13 @@ const Transaction = () => {
       setForm(prev => {
         const interestToBePaid = calc.interestToBePaid || 0;
         const principalToBePaid = calc.remainingPrincipal || 0;
-        const totalDue = principalToBePaid + interestToBePaid;
         const disc = Number(prev.discount || 0);
-        const finalDue = Math.max(0, totalDue - disc);
+        const isInterestOnlyMode = activeMode === 'interest_only';
 
-        // Auto-allocate payment: interest first, then principal
         const cPaid = interestToBePaid;
-        const pPaid = principalToBePaid;
+        const pPaid = isInterestOnlyMode ? 0 : principalToBePaid;
+        const totalDue = pPaid + cPaid;
+        const finalDue = Math.max(0, totalDue - disc);
 
         const totalM = calc.noOfMonths || 0;
         const totalD = calc.noOfDays || 0;
@@ -297,11 +306,12 @@ const Transaction = () => {
           noOfDays: calc.noOfDays,
           totalTimeline: timelineStr,
           yearlyBreakdown: calc.yearlyBreakdown || [],
-          closingDate: prev.isSettlement ? dateStr : '',
+          closingDate: isInterestOnlyMode ? '' : (prev.isSettlement ? dateStr : ''),
+          isSettlement: !isInterestOnlyMode,
           principle: {
             toBePaid: principalToBePaid,
             amountPaid: pPaid,
-            balance: 0
+            balance: isInterestOnlyMode ? principalToBePaid : 0
           },
           compound: {
             lastBalance: calc.lastBalance || 0,
@@ -311,7 +321,7 @@ const Transaction = () => {
             balance: 0
           },
           totalPaid: finalDue,
-          status: 'settled'
+          status: isInterestOnlyMode ? 'partial' : 'settled'
         };
         return next;
       });
@@ -351,15 +361,20 @@ const Transaction = () => {
 
   const handleDiscountChange = (val) => {
     const disc = Number(val || 0);
-    setForm(prev => ({
-      ...prev,
-      discount: disc,
-      totalPaid: Number(prev.principle.amountPaid) + Number(prev.compound.amountPaid) - disc
-    }));
+    setForm(prev => {
+      const pPaid = paymentModeType === 'interest_only' ? 0 : Number(prev.principle.amountPaid || 0);
+      const cPaid = Number(prev.compound.amountPaid || 0);
+      return {
+        ...prev,
+        discount: disc,
+        totalPaid: Math.max(0, pPaid + cPaid - disc)
+      };
+    });
   };
 
   const handleAddNewTran = () => {
     setForm({ ...blankForm, tranDate: new Date().toISOString().split('T')[0] });
+    setPaymentModeType('full_settlement');
     setIsEditMode(true);
     setCustNameText('');
     setCustMobileText('');
@@ -449,13 +464,16 @@ const Transaction = () => {
 
   // Preset payment action: Interest Only (Bayaj bus jama kare)
   const handlePayInterestOnly = () => {
+    setPaymentModeType('interest_only');
     const interestToBePaid = Number(form.compound?.toBePaid || 0);
     const principalToBePaid = Number(form.principle?.toBePaid || form.dealAmount || 0);
+    const disc = Number(form.discount || 0);
+    const netInterest = Math.max(0, interestToBePaid - disc);
     setForm(prev => ({
       ...prev,
-      totalPaid: interestToBePaid,
-      discount: 0,
+      totalPaid: netInterest,
       isSettlement: false,
+      closingDate: '',
       status: 'partial',
       remarks: prev.remarks || 'Monthly interest payment (Byaj)',
       compound: {
@@ -469,11 +487,12 @@ const Transaction = () => {
         balance: principalToBePaid
       }
     }));
-    triggerToast(`Selected Interest-Only Payment: ₹${formatIndianCurrency(interestToBePaid)}`);
+    triggerToast(`Sirf Byaj (Interest Only) Mode Active: ₹${formatIndianCurrency(netInterest)}`);
   };
 
   // Preset payment action: Full Settlement (Pura hisab chukta)
   const handlePayFullSettlement = () => {
+    setPaymentModeType('full_settlement');
     const interestToBePaid = Number(form.compound?.toBePaid || 0);
     const principalToBePaid = Number(form.principle?.toBePaid || form.dealAmount || 0);
     const disc = Number(form.discount || 0);
@@ -482,6 +501,7 @@ const Transaction = () => {
       ...prev,
       totalPaid: settleAmt,
       isSettlement: true,
+      closingDate: prev.tranDate,
       status: 'settled',
       remarks: prev.remarks || 'Full loan settlement (Chhota chhut)',
       compound: {
@@ -1322,30 +1342,48 @@ const Transaction = () => {
               <div className="py-2 px-2.5 bg-slate-950/80 border border-slate-800 rounded-lg space-y-1.5 my-1">
                 <div className="flex justify-between items-center">
                   <span className="text-[10px] font-bold text-amber-400 uppercase tracking-wider flex items-center gap-1">
-                    <span>⚡ Quick Pay Presets:</span>
+                    <span>⚡ Payment Type (Chunein):</span>
                   </span>
-                  <span className="text-[9px] text-slate-400 italic">Click to auto-fill amount</span>
+                  <span className="text-[9px] text-slate-400 italic">
+                    {paymentModeType === 'interest_only' ? 'Sirf Byaj Mode' : paymentModeType === 'full_settlement' ? 'Full Settlement Mode' : 'Custom Amount'}
+                  </span>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     onClick={handlePayInterestOnly}
-                    className="flex-1 min-w-[140px] px-2.5 py-1.5 bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/40 rounded-md text-[11px] font-bold transition-all text-left flex items-center justify-between cursor-pointer shadow-sm group"
+                    className={`flex-1 min-w-[140px] px-2.5 py-1.5 rounded-md text-[11px] font-bold transition-all text-left flex items-center justify-between cursor-pointer shadow-sm ${
+                      paymentModeType === 'interest_only'
+                        ? 'bg-amber-500 text-slate-950 ring-2 ring-amber-300'
+                        : 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/40'
+                    }`}
                     title="Deposit interest only. Loan and collateral remain active."
                   >
                     <span>⚡ Sirf Byaj (Interest):</span>
-                    <span className="font-mono font-extrabold text-amber-300 text-xs ml-1 bg-amber-950/70 px-1.5 py-0.5 rounded border border-amber-600/30">
+                    <span className={`font-mono font-extrabold text-xs ml-1 px-1.5 py-0.5 rounded ${
+                      paymentModeType === 'interest_only'
+                        ? 'bg-slate-950/20 text-slate-950'
+                        : 'bg-amber-950/70 text-amber-300 border border-amber-600/30'
+                    }`}>
                       ₹{formatIndianCurrency(form.compound?.toBePaid || 0)}
                     </span>
                   </button>
                   <button
                     type="button"
                     onClick={handlePayFullSettlement}
-                    className="flex-1 min-w-[140px] px-2.5 py-1.5 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-500/40 rounded-md text-[11px] font-bold transition-all text-left flex items-center justify-between cursor-pointer shadow-sm group"
+                    className={`flex-1 min-w-[140px] px-2.5 py-1.5 rounded-md text-[11px] font-bold transition-all text-left flex items-center justify-between cursor-pointer shadow-sm ${
+                      paymentModeType === 'full_settlement'
+                        ? 'bg-emerald-500 text-slate-950 ring-2 ring-emerald-300'
+                        : 'bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-500/40'
+                    }`}
                     title="Pay full principal and interest to close loan."
                   >
                     <span>⚡ Pura Hisab (Settle):</span>
-                    <span className="font-mono font-extrabold text-emerald-300 text-xs ml-1 bg-emerald-950/70 px-1.5 py-0.5 rounded border border-emerald-600/30">
+                    <span className={`font-mono font-extrabold text-xs ml-1 px-1.5 py-0.5 rounded ${
+                      paymentModeType === 'full_settlement'
+                        ? 'bg-slate-950/20 text-slate-950'
+                        : 'bg-emerald-950/70 text-emerald-300 border border-emerald-600/30'
+                    }`}>
                       ₹{formatIndianCurrency(finalTotal)}
                     </span>
                   </button>
@@ -1365,11 +1403,32 @@ const Transaction = () => {
                   setForm(prev => {
                     const interestToBePaid = prev.compound?.toBePaid || 0;
                     const principalToBePaid = prev.principle?.toBePaid || prev.dealAmount || 0;
+                    if (paymentModeType === 'interest_only') {
+                      const cBalance = Math.max(0, interestToBePaid - enteredVal);
+                      return {
+                        ...prev,
+                        principle: {
+                          ...prev.principle,
+                          amountPaid: 0,
+                          balance: principalToBePaid
+                        },
+                        compound: {
+                          ...prev.compound,
+                          amountPaid: enteredVal,
+                          balance: cBalance
+                        },
+                        totalPaid: enteredVal,
+                        isSettlement: false,
+                        closingDate: '',
+                        status: 'partial'
+                      };
+                    }
                     const cPaid = Math.min(enteredVal, interestToBePaid);
                     const pPaid = Math.max(0, enteredVal - cPaid);
                     const pBalance = Math.max(0, principalToBePaid - pPaid);
                     const cBalance = Math.max(0, interestToBePaid - cPaid);
                     const isAllSettled = (pBalance === 0 && cBalance === 0);
+                    setPaymentModeType(isAllSettled ? 'full_settlement' : 'custom');
                     return {
                       ...prev,
                       principle: {

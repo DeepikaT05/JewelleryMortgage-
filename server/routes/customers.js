@@ -221,7 +221,7 @@ router.post('/', authMiddleware, upload.single('idProofImage'), async (req, res)
 // @route   PUT /api/customers/:id
 // @desc    Update a customer
 router.put('/:id', authMiddleware, upload.single('idProofImage'), async (req, res) => {
-  if (req.user.role !== 'admin') {
+  if (req.user.role !== 'admin' && req.user.role !== 'super admin') {
     return res.status(403).json({ message: 'Permission denied: Only admin users can update customer records' });
   }
   try {
