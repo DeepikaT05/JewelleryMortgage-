@@ -542,7 +542,9 @@ const DealMaster = () => {
     if (field === 'pureWeight' || field === 'rate' || field === 'netWeight' || field === 'purityPercent' || field === 'grossWeight' || field === 'lessWeight') {
       const pure = Number(updated[idx].pureWeight || 0);
       const rate = Number(updated[idx].rate || 0);
-      updated[idx].estimatedValue = parseFloat((pure * rate).toFixed(2));
+      const computed = parseFloat((pure * rate).toFixed(2));
+      const catEst = Number(updated[idx].catalogEstimateValue || 0);
+      updated[idx].estimatedValue = computed > 0 ? computed : (catEst > 0 ? catEst : 0);
     }
 
     recomputeTotals(updated);
@@ -1707,18 +1709,30 @@ const DealMaster = () => {
                             value={item.itemName}
                             onChange={(e) => {
                               const selectedName = e.target.value;
-                              handleRowChange(idx, 'itemName', selectedName);
+                              const updated = [...form.items];
+                              updated[idx].itemName = selectedName;
                               const catalogMatch = itemsCatalog.find(it => it.itemName === selectedName);
                               if (catalogMatch) {
                                 const matchedGroupId = catalogMatch.groupId?._id || catalogMatch.groupId;
                                 if (matchedGroupId) {
-                                  handleRowChange(idx, 'groupId', matchedGroupId);
+                                  updated[idx].groupId = matchedGroupId;
                                   const grpObj = groups.find(g => String(g._id) === String(matchedGroupId));
                                   if (grpObj && grpObj.defaultRate) {
-                                    handleRowChange(idx, 'rate', grpObj.defaultRate);
+                                    updated[idx].rate = grpObj.defaultRate;
                                   }
                                 }
+                                const catEst = Number(catalogMatch.estimateValue || 0);
+                                updated[idx].catalogEstimateValue = catEst;
+                                const pure = Number(updated[idx].pureWeight || 0);
+                                const rate = Number(updated[idx].rate || 0);
+                                const computed = parseFloat((pure * rate).toFixed(2));
+                                if (catEst > 0 && computed === 0) {
+                                  updated[idx].estimatedValue = catEst;
+                                } else if (computed > 0) {
+                                  updated[idx].estimatedValue = computed;
+                                }
                               }
+                              recomputeTotals(updated);
                             }}
                             className="w-full py-0.5 px-2 h-7 bg-slate-900 border border-slate-800 rounded-md focus:outline-none text-xs text-slate-200"
                           >
@@ -1844,6 +1858,11 @@ const DealMaster = () => {
                             value={`₹${formatIndianCurrency(item.estimatedValue)}`}
                             className="w-full py-0.5 px-1 h-7 bg-slate-955 border border-slate-850 rounded-md text-right font-mono text-[10px] font-bold text-amber-500/80"
                           />
+                          {Number(item.catalogEstimateValue || 0) > 0 && (
+                            <span className="block text-[8.5px] text-amber-400 font-mono text-right mt-0.5">
+                              Master: ₹{formatIndianCurrency(item.catalogEstimateValue)}
+                            </span>
+                          )}
                         </div>
 
                         <div className="flex flex-col items-center">

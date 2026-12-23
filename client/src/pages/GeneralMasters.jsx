@@ -76,7 +76,7 @@ const GeneralMasters = () => {
   });
 
   const [itemForm, setItemForm] = useState({
-    _id: '', itemId: 'Auto', itemName: '', groupId: ''
+    _id: '', itemId: 'Auto', itemName: '', groupId: '', estimateValue: ''
   });
 
   // Customer Ledger Group state
@@ -315,7 +315,8 @@ const GeneralMasters = () => {
       _id: it._id,
       itemId: it.itemId,
       itemName: it.itemName,
-      groupId: it.groupId?._id || it.groupId || ''
+      groupId: it.groupId?._id || it.groupId || '',
+      estimateValue: it.estimateValue ?? ''
     });
     setIsEditMode(false);
     setIsNewRecord(false);
@@ -484,7 +485,7 @@ const GeneralMasters = () => {
     } catch (err) {
       console.error(err);
     }
-    setItemForm({ _id: '', itemId: nextCode, itemName: '', groupId: groups[0]?._id || '' });
+    setItemForm({ _id: '', itemId: nextCode, itemName: '', groupId: groups[0]?._id || '', estimateValue: '' });
     setIsEditMode(true);
     setIsNewRecord(true);
   };
@@ -1209,7 +1210,7 @@ const GeneralMasters = () => {
                 />
               </div>
 
-              <div className="md:col-span-2">
+              <div>
                 <label className="block text-slate-400 font-semibold mb-0.5 text-[11px]">Linked Metal Category Group *</label>
                 <select
                   required
@@ -1223,6 +1224,20 @@ const GeneralMasters = () => {
                     <option key={g._id} value={g._id}>{g.groupName}</option>
                   ))}
                 </select>
+              </div>
+
+              <div>
+                <label className="block text-amber-400 font-semibold mb-0.5 text-[11px]">Estimate Value (₹ Limit)</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  disabled={!isEditMode}
+                  value={itemForm.estimateValue}
+                  onChange={(e) => setItemForm({ ...itemForm, estimateValue: e.target.value })}
+                  placeholder="e.g. 50000"
+                  className="w-full h-7 py-0.5 px-2 bg-slate-900 border border-amber-500/40 rounded-md text-xs font-mono font-bold text-amber-300 focus:outline-none focus:border-amber-400 disabled:opacity-60"
+                />
               </div>
             </div>
           </div>

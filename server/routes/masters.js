@@ -96,7 +96,7 @@ itemsRouter.get('/', authMiddleware, async (req, res) => {
 });
 
 itemsRouter.post('/', authMiddleware, async (req, res) => {
-  const { itemName, groupId } = req.body;
+  const { itemName, groupId, estimateValue } = req.body;
   if (!itemName || !groupId) {
     return res.status(400).json({ message: 'Item Name and Metal Group are required' });
   }
@@ -110,6 +110,7 @@ itemsRouter.post('/', authMiddleware, async (req, res) => {
       itemId: counter.seq,
       itemName,
       groupId,
+      estimateValue: Number(estimateValue || 0),
       companyId: req.user.companyId
     });
     await newItem.save();
@@ -122,11 +123,14 @@ itemsRouter.post('/', authMiddleware, async (req, res) => {
 });
 
 itemsRouter.put('/:id', authMiddleware, async (req, res) => {
-  if (req.user.role !== 'admin') {
+  if (req.user.role !== 'admin' && req.user.role !== 'super admin') {
     return res.status(403).json({ message: 'Permission denied: Only admin users can update items' });
   }
   try {
     const { _id, itemId, companyId, __v, ...updates } = req.body;
+    if (updates.estimateValue !== undefined) {
+      updates.estimateValue = Number(updates.estimateValue || 0);
+    }
     const updated = await Item.findOneAndUpdate(
       { _id: req.params.id, companyId: req.user.companyId },
       updates,
