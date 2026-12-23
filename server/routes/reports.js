@@ -547,12 +547,14 @@ router.get('/period-report', authMiddleware, async (req, res) => {
       let principalAmt = 0;
       let interestAmt = 0;
       let payAmt = 0;
+      let sourceType = 'voucher';
       const amt = Number(t.amount || 0);
 
       if (t.refType === 'deal' && t.refId) {
         const deal = dealMap.get(String(t.refId));
         const cust = deal?.customerId;
         type = 'Deal';
+        sourceType = 'deal';
         customerName = cust?.name || 'Customer';
         customerFather = cust?.fatherHusbandName || '';
         customerMobile = cust?.mobile || cust?.phone1 || '';
@@ -567,6 +569,7 @@ router.get('/period-report', authMiddleware, async (req, res) => {
         const trn = trnMap.get(String(t.refId));
         const cust = trn?.customerId;
         type = 'Receipt';
+        sourceType = 'transaction';
         customerName = cust?.name || 'Customer';
         customerFather = cust?.fatherHusbandName || '';
         customerMobile = cust?.mobile || cust?.phone1 || '';
@@ -578,11 +581,22 @@ router.get('/period-report', authMiddleware, async (req, res) => {
         interestAmt = Number(trn?.compound?.amountPaid || 0);
         if (principalAmt === 0 && interestAmt === 0) {
           principalAmt = amt;
+        } else if (Math.abs((principalAmt + interestAmt) - amt) > 0.01) {
+          const disc = (principalAmt + interestAmt) - amt;
+          if (disc > 0) {
+            const fromInterest = Math.min(interestAmt, disc);
+            interestAmt = Math.max(0, interestAmt - fromInterest);
+            const remDisc = disc - fromInterest;
+            if (remDisc > 0) {
+              principalAmt = Math.max(0, principalAmt - remDisc);
+            }
+          }
         }
         payAmt = 0;
         runningBalance += amt;
       } else {
         const op = opMap.get(String(t.refId));
+        sourceType = 'voucher';
         if (op) {
           refNo1 = op.voucherNo || `V-${String(op._id).slice(-4)}`;
           customerName = op.partyName || op.category || (t.type === 'add' ? 'Receipt Voucher' : 'Payment Voucher');
@@ -611,6 +625,7 @@ router.get('/period-report', authMiddleware, async (req, res) => {
         serial: serial++,
         date: t.date,
         type,
+        sourceType,
         customerName,
         customerFather,
         customerMobile,
