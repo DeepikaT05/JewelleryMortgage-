@@ -41,9 +41,9 @@ const Toolbar = ({
       {showPrev && (
         <button
           onClick={onPrev}
-          disabled={isEditMode || !hasPrev}
+          disabled={!hasPrev}
           type="button"
-          className="flex items-center space-x-1.5 px-3 py-2 text-sm font-medium text-slate-300 hover:text-slate-100 hover:bg-slate-800 rounded-lg disabled:opacity-30 transition-colors"
+          className="flex items-center space-x-1.5 px-3 py-2 text-sm font-semibold text-[#1a1208] hover:bg-[#eaddcd] rounded-lg disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
         >
           <ChevronLeft className="h-4 w-4" />
           <span>Prev</span>
@@ -52,9 +52,9 @@ const Toolbar = ({
       {showNext && (
         <button
           onClick={onNext}
-          disabled={isEditMode || !hasNext}
+          disabled={!hasNext}
           type="button"
-          className="flex items-center space-x-1.5 px-3 py-2 text-sm font-medium text-slate-300 hover:text-slate-100 hover:bg-slate-800 rounded-lg disabled:opacity-30 transition-colors"
+          className="flex items-center space-x-1.5 px-3 py-2 text-sm font-semibold text-[#1a1208] hover:bg-[#eaddcd] rounded-lg disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
         >
           <span>Next</span>
           <ChevronRight className="h-4 w-4" />
@@ -66,9 +66,9 @@ const Toolbar = ({
         <button
           id="toolbar-find-button"
           onClick={onFind}
-          disabled={isEditMode}
           type="button"
-          className="flex items-center space-x-1.5 px-3 py-2 text-sm font-medium text-slate-300 hover:text-slate-100 hover:bg-slate-800 rounded-lg disabled:opacity-40 transition-colors"
+          className="flex items-center space-x-1.5 px-3.5 py-2 text-sm font-bold bg-white hover:bg-[#f5ede0] text-[#1a1208] border border-[#bfae9a] rounded-lg transition-colors cursor-pointer shadow-xs"
+          title="Search / Find existing record"
         >
           <Search className="h-4 w-4" />
           <span>Find</span>
@@ -81,7 +81,7 @@ const Toolbar = ({
           onClick={onAdd}
           disabled={isEditMode}
           type="button"
-          className="flex items-center space-x-1.5 px-3 py-2 text-sm font-medium text-emerald-400 hover:text-emerald-300 hover:bg-emerald-950/30 rounded-lg disabled:opacity-40 transition-colors"
+          className="flex items-center space-x-1.5 px-3 py-2 text-sm font-bold text-[#1a1208] hover:bg-[#eaddcd] rounded-lg disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
         >
           <Plus className="h-4 w-4" />
           <span>Add</span>
@@ -94,7 +94,7 @@ const Toolbar = ({
           onClick={onEdit}
           disabled={isEditMode}
           type="button"
-          className="flex items-center space-x-1.5 px-3 py-2 text-sm font-medium text-amber-400 hover:text-amber-300 hover:bg-amber-950/30 rounded-lg disabled:opacity-40 transition-colors"
+          className="flex items-center space-x-1.5 px-3 py-2 text-sm font-bold text-[#1a1208] bg-[#f5ede0] hover:bg-[#e3d5bf] border border-[#bfae9a] rounded-lg disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
         >
           <Edit2 className="h-4 w-4" />
           <span>Edit</span>
@@ -110,7 +110,7 @@ const Toolbar = ({
               onClick={onSave}
               disabled={!isEditMode}
               type="button"
-              className="flex items-center space-x-1.5 px-4 py-2 text-sm font-medium bg-primary-600 text-white hover:bg-primary-500 rounded-lg disabled:bg-slate-800 disabled:text-slate-500 disabled:opacity-50 transition-all shadow-md shadow-primary-950/20"
+              className="flex items-center space-x-1.5 px-4 py-2 text-sm font-bold bg-primary-600 text-white hover:bg-primary-700 rounded-lg disabled:bg-[#eaddcd] disabled:text-[#6e5e4d] disabled:opacity-60 disabled:cursor-not-allowed transition-all shadow-md cursor-pointer"
             >
               <Save className="h-4 w-4" />
               <span>Save</span>
@@ -123,7 +123,7 @@ const Toolbar = ({
               onClick={onCancel}
               disabled={!isEditMode}
               type="button"
-              className="flex items-center space-x-1.5 px-3 py-2 text-sm font-medium text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded-lg disabled:opacity-40 transition-colors"
+              className="flex items-center space-x-1.5 px-3 py-2 text-sm font-semibold text-[#1a1208] hover:bg-[#eaddcd] rounded-lg disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
             >
               <XSquare className="h-4 w-4" />
               <span>Cancel</span>
@@ -139,7 +139,7 @@ const Toolbar = ({
           onClick={onDelete}
           disabled={isEditMode}
           type="button"
-          className="flex items-center space-x-1.5 px-3 py-2 text-sm font-medium text-rose-400 hover:text-rose-300 hover:bg-rose-950/30 rounded-lg disabled:opacity-40 transition-colors ml-auto"
+          className="flex items-center space-x-1.5 px-3 py-2 text-sm font-bold bg-[#881337] hover:bg-[#70102d] text-white rounded-lg disabled:bg-[#fce7ea] disabled:text-[#881337] disabled:opacity-45 disabled:cursor-not-allowed transition-colors ml-auto cursor-pointer"
         >
           <Trash2 className="h-4 w-4" />
           <span>Delete</span>
@@ -152,7 +152,7 @@ const Toolbar = ({
           onClick={onPrint}
           disabled={printDisabled}
           type="button"
-          className="flex items-center space-x-1.5 px-3 py-2 text-sm font-medium text-sky-400 hover:text-sky-300 hover:bg-sky-950/30 rounded-lg disabled:opacity-40 transition-colors"
+          className="flex items-center space-x-1.5 px-3 py-2 text-sm font-bold text-[#1a1208] hover:bg-[#eaddcd] border border-[#bfae9a] rounded-lg disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
         >
           <Printer className="h-4 w-4" />
           <span>Print</span>

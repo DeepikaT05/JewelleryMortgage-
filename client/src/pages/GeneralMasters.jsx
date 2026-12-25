@@ -511,17 +511,29 @@ const GeneralMasters = () => {
     setIsEditMode(false);
     setIsNewRecord(false);
     if (activeSubTab === 'customers') {
-      if (customers.length > 0 && customerIndex !== -1) loadCustomerDetails(customers[customerIndex]._id);
-      else handleAddNewCustomer();
+      if (customers.length > 0) {
+        const idx = customerIndex >= 0 && customerIndex < customers.length ? customerIndex : 0;
+        setCustomerIndex(idx);
+        loadCustomerDetails(customers[idx]._id);
+      } else handleAddNewCustomer();
     } else if (activeSubTab === 'groups') {
-      if (groups.length > 0 && groupIndex !== -1) loadGroupDetails(groups[groupIndex]);
-      else handleAddNewGroup();
+      if (groups.length > 0) {
+        const idx = groupIndex >= 0 && groupIndex < groups.length ? groupIndex : 0;
+        setGroupIndex(idx);
+        loadGroupDetails(groups[idx]);
+      } else handleAddNewGroup();
     } else if (activeSubTab === 'items') {
-      if (items.length > 0 && itemIndex !== -1) loadItemDetails(items[itemIndex]);
-      else handleAddNewItem();
+      if (items.length > 0) {
+        const idx = itemIndex >= 0 && itemIndex < items.length ? itemIndex : 0;
+        setItemIndex(idx);
+        loadItemDetails(items[idx]);
+      } else handleAddNewItem();
     } else if (activeSubTab === 'ledger-groups') {
-      if (customerGroups.length > 0 && customerGroupIndex !== -1) loadCustomerGroupDetails(customerGroups[customerGroupIndex]);
-      else handleAddNewCustomerGroup();
+      if (customerGroups.length > 0) {
+        const idx = customerGroupIndex >= 0 && customerGroupIndex < customerGroups.length ? customerGroupIndex : 0;
+        setCustomerGroupIndex(idx);
+        loadCustomerGroupDetails(customerGroups[idx]);
+      } else handleAddNewCustomerGroup();
     }
   };
 
@@ -755,10 +767,10 @@ const GeneralMasters = () => {
               onDelete={handleDelete}
               onCancel={handleCancel}
               showPrint={false}
-              showEdit={currentUser?.role === 'admin'}
+              showEdit={currentUser?.role === 'admin' || currentUser?.role === 'super admin'}
               showSave={true}
               showCancel={true}
-              showDelete={currentUser?.role === 'admin'}
+              showDelete={currentUser?.role === 'admin' || currentUser?.role === 'super admin'}
               isEditMode={isEditMode}
               hasPrev={
                 activeSubTab === 'customers' ? customerIndex > 0 :
@@ -766,9 +778,9 @@ const GeneralMasters = () => {
                 activeSubTab === 'items' ? itemIndex > 0 : false
               }
               hasNext={
-                activeSubTab === 'customers' ? customerIndex < customers.length - 1 :
-                activeSubTab === 'groups' ? groupIndex < groups.length - 1 :
-                activeSubTab === 'items' ? itemIndex < items.length - 1 : false
+                activeSubTab === 'customers' ? (customerIndex === -1 ? customers.length > 0 : customerIndex < customers.length - 1) :
+                activeSubTab === 'groups' ? (groupIndex === -1 ? groups.length > 0 : groupIndex < groups.length - 1) :
+                activeSubTab === 'items' ? (itemIndex === -1 ? items.length > 0 : itemIndex < items.length - 1) : false
               }
             />
           </div>
@@ -1688,14 +1700,17 @@ const GeneralMasters = () => {
               {/* CUSTOMERS FIND */}
               {activeSubTab === 'customers' &&
                 customers
-                  .filter(c => 
-                    c.name.toLowerCase().includes(findSearchQuery.toLowerCase()) || 
-                    c.mobile.includes(findSearchQuery) || 
-                    String(c.customerCode).includes(findSearchQuery) ||
-                    (c.idProofNumber && c.idProofNumber.toLowerCase().includes(findSearchQuery.toLowerCase()))
-                  )
+                  .filter(c => {
+                    const q = (findSearchQuery || '').toLowerCase();
+                    return (
+                      (c.name || '').toLowerCase().includes(q) ||
+                      String(c.mobile || '').includes(findSearchQuery) ||
+                      String(c.customerCode || '').includes(findSearchQuery) ||
+                      (c.idProofNumber && c.idProofNumber.toLowerCase().includes(q))
+                    );
+                  })
                   .map(c => (
-                    <button
+                    <div
                       key={c._id}
                       onClick={() => {
                         const idx = customers.findIndex(item => item._id === c._id);
@@ -1704,14 +1719,34 @@ const GeneralMasters = () => {
                         setShowFindModal(false);
                         setFindSearchQuery('');
                       }}
-                      className="w-full text-left p-2.5 hover:bg-slate-800/40 text-slate-300 hover:text-[#1a1208] rounded-lg text-xs flex justify-between items-center transition-colors"
+                      className="w-full text-left p-2.5 hover:bg-[#eaddcd] text-[#1a1208] rounded-lg text-xs flex justify-between items-center transition-colors cursor-pointer border-b border-slate-850"
                     >
                       <div>
-                        <span className="font-semibold block">{c.name}</span>
-                        <span className="text-[10px] text-slate-500">Mob: {c.mobile}</span>
+                        <span className="font-bold block">{c.name}</span>
+                        <span className="text-[10px] text-[#524434]">Mob: {c.mobile || '-'} {c.area ? `• ${c.area}` : ''}</span>
                       </div>
-                      <span className="font-mono text-amber-500 text-[10px] font-bold">#{c.customerCode}</span>
-                    </button>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-[#524434] text-[10px] font-bold">#{c.customerCode}</span>
+                        {(currentUser?.role === 'admin' || currentUser?.role === 'super admin') && (
+                          <button
+                            type="button"
+                            onClick={async (e) => {
+                              e.stopPropagation();
+                              const idx = customers.findIndex(item => item._id === c._id);
+                              setCustomerIndex(idx);
+                              await loadCustomerDetails(c._id);
+                              setIsEditMode(true);
+                              setIsNewRecord(false);
+                              setShowFindModal(false);
+                              setFindSearchQuery('');
+                            }}
+                            className="px-2 py-0.5 bg-[#1a1208] hover:bg-[#33281b] text-white text-[10px] font-bold rounded cursor-pointer"
+                          >
+                            Edit
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   ))
               }
 
@@ -1755,7 +1790,10 @@ const GeneralMasters = () => {
                     >
                       <div>
                         <span className="font-semibold block">{it.itemName}</span>
-                        <span className="text-[10px] text-slate-500">Group: {it.groupId?.groupName || 'Unlinked'}</span>
+                        <span className="text-[10px] text-[#524434]">
+                          Group: {it.groupId?.groupName || 'Unlinked'}
+                          {Number(it.estimateValue || 0) > 0 ? ` • Est. Limit: ₹${Number(it.estimateValue).toLocaleString('en-IN')}` : ''}
+                        </span>
                       </div>
                       <span className="font-mono text-amber-500 text-[10px]">#{it.itemId}</span>
                     </button>
