@@ -129,12 +129,6 @@ router.get('/copy/:id', authMiddleware, async (req, res) => {
     if (!deal) {
       return res.status(404).json({ message: 'Deal not found' });
     }
-
-    const effectiveDealDate = req.body.dealDate !== undefined ? req.body.dealDate : deal.dealDate;
-    const backdateCheck = checkBackdateRestriction(req.user, effectiveDealDate, 'Deal Date');
-    if (!backdateCheck.allowed) {
-      return res.status(403).json({ message: backdateCheck.message });
-    }
     // Remove identifier fields
     delete deal._id;
     delete deal.dealNo;
@@ -169,12 +163,6 @@ router.get('/:id/print', authMiddleware, async (req, res) => {
       return res.status(404).json({ message: 'Deal not found' });
     }
 
-    const effectiveDealDate = req.body.dealDate !== undefined ? req.body.dealDate : deal.dealDate;
-    const backdateCheck = checkBackdateRestriction(req.user, effectiveDealDate, 'Deal Date');
-    if (!backdateCheck.allowed) {
-      return res.status(403).json({ message: backdateCheck.message });
-    }
-
     const company = await Company.findById(req.user.companyId);
     const terms = await TermsAndConditions.findOne({ companyId: req.user.companyId });
 
@@ -199,12 +187,6 @@ router.get('/:id', authMiddleware, async (req, res) => {
 
     if (!deal) {
       return res.status(404).json({ message: 'Deal not found' });
-    }
-
-    const effectiveDealDate = req.body.dealDate !== undefined ? req.body.dealDate : deal.dealDate;
-    const backdateCheck = checkBackdateRestriction(req.user, effectiveDealDate, 'Deal Date');
-    if (!backdateCheck.allowed) {
-      return res.status(403).json({ message: backdateCheck.message });
     }
     res.json(deal);
   } catch (err) {

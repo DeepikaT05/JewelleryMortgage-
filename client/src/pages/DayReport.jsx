@@ -2,6 +2,14 @@ import React, { useState, useEffect } from "react";
 import axios from "axios";
 import { formatIndianCurrency } from "../utils/format";
 import { toHindiText } from "../utils/hindiTranslit";
+import MobilePrintSheet from "../components/MobilePrintSheet";
+import {
+  isAndroidWebView,
+  generatePdfFromElement,
+  savePrintSnapshot,
+  triggerServerPdfDownload,
+  openPrintHtmlWindow
+} from "../utils/printHelper";
 import { 
   CalendarDays, 
   Printer, 
@@ -148,6 +156,7 @@ const DayReport = () => {
   const [reportLang, setReportLang] = useState("hi"); // "hi" (default) | "en"
   const [reportFormat, setReportFormat] = useState("rokad"); // "rokad" (2-col) | "classic" (old)
   const [exportPromptAction, setExportPromptAction] = useState(null); // null | "pdf" | "print"
+  const [mobilePrintSheet, setMobilePrintSheet] = useState(null);
 
   useEffect(() => {
     // Preload html2pdf library
@@ -439,20 +448,22 @@ const DayReport = () => {
       window.print();
       return;
     }
-    const printWin = window.open("", "_blank");
-    if (printWin) {
-      printWin.document.write(reportFormat === "classic" ? buildClassicPrintHtml() : buildRokadPrintHtml(chosenLang));
-      printWin.document.close();
-      setTimeout(() => {
-        printWin.focus();
-        printWin.print();
-      }, 300);
-    } else {
+    const html = reportFormat === "classic" ? buildClassicPrintHtml() : buildRokadPrintHtml(chosenLang);
+    const title = `${reportFormat === "classic" ? modeTitle : (ROKAD_LABELS[chosenLang] || ROKAD_LABELS.hi).reportTitle} (${fromToDates.from} to ${fromToDates.to})`;
+
+    if (isAndroidWebView()) {
+      // Never trap WebView users with window.open! Generate real PDF + show MobilePrintSheet.
+      executePdfWithLang(chosenLang, true);
+      return;
+    }
+
+    const opened = openPrintHtmlWindow(html, title, true);
+    if (!opened) {
       window.print();
     }
   };
 
-  // Reliable PDF Export with Blob file fallback
+  // Reliable PDF Export with real server PDF link for Android WebView DownloadManager
   const handleDirectPrint = () => {
     if (reportFormat === "classic") { executePrintWithLang(reportLang); return; }
     setExportPromptAction("print");
@@ -463,66 +474,75 @@ const DayReport = () => {
     setExportPromptAction("pdf");
   };
 
-  const executePdfWithLang = (chosenLang) => {
+  const executePdfWithLang = (chosenLang, fromPrintButton = false) => {
     setReportLang(chosenLang);
-    setTimeout(() => {
+    setTimeout(async () => {
       const element = document.getElementById("report-pdf-document");
       if (!element) return;
       setDownloadingPDF(true);
 
       const cleanFileName = `DayEndReport_${chosenLang}_${fromToDates.from}_to_${fromToDates.to}`.replace(/[^a-zA-Z0-9_-]/g, "_");
+      const filename = `${cleanFileName}.pdf`;
+      const htmlContent = reportFormat === "classic" ? buildClassicPrintHtml() : buildRokadPrintHtml(chosenLang);
+      const title = `${modeTitle} (${fmtDDMMYYYY(fromToDates.from)} - ${fmtDDMMYYYY(fromToDates.to)})`;
 
       const downloadBlob = () => {
-        const htmlContent = reportFormat === "classic" ? buildClassicPrintHtml() : buildRokadPrintHtml(chosenLang);
-      const blob = new Blob([htmlContent], { type: "text/html" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${cleanFileName}.html`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      setDownloadingPDF(false);
-    };
+        const blob = new Blob([htmlContent], { type: "text/html" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${cleanFileName}.html`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      };
 
-    if (window.html2pdf) {
-      const opt = {
-        margin: [6, 6, 6, 6],
-        filename: `${cleanFileName}.pdf`,
-        image: { type: "jpeg", quality: 0.98 },
-        html2canvas: { scale: 2, useCORS: true, scrollY: 0 },
-        jsPDF: { unit: "mm", format: "a4", orientation: "portrait" }
-      };
-      window.html2pdf().set(opt).from(element).save().then(() => {
-        setDownloadingPDF(false);
-      }).catch((err) => {
-        console.error("PDF Export Error:", err);
-        downloadBlob();
-      });
-    } else {
-      const script = document.createElement("script");
-      script.src = "https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js";
-      script.onload = () => {
-        const opt = {
-          margin: [6, 6, 6, 6],
-          filename: `${cleanFileName}.pdf`,
-          image: { type: "jpeg", quality: 0.98 },
-          html2canvas: { scale: 2, useCORS: true, scrollY: 0 },
-          jsPDF: { unit: "mm", format: "a4", orientation: "portrait" }
-        };
-        window.html2pdf().set(opt).from(element).save().then(() => {
-          setDownloadingPDF(false);
-        }).catch(() => {
-          downloadBlob();
+      try {
+        const { base64, worker } = await generatePdfFromElement(element, {
+          filename,
+          margin: [6, 6, 6, 6]
         });
-      };
-      script.onerror = () => {
-        downloadBlob();
-      };
-      document.body.appendChild(script);
-    }
-    }, 80);
+
+        if (isAndroidWebView() || fromPrintButton) {
+          const snap = await savePrintSnapshot({
+            html: htmlContent,
+            pdfBase64: base64,
+            filename,
+            title
+          });
+          if (snap.pdfUrl) {
+            triggerServerPdfDownload(snap.pdfUrl);
+          }
+          setMobilePrintSheet({
+            title,
+            filename: snap.filename,
+            pdfUrl: snap.pdfUrl,
+            viewUrl: snap.viewUrl,
+            html: htmlContent,
+            downloadTriggered: Boolean(snap.pdfUrl)
+          });
+        } else {
+          await worker.save();
+        }
+      } catch (err) {
+        console.error("PDF Export Error:", err);
+        if (isAndroidWebView()) {
+          setMobilePrintSheet({
+            title,
+            filename,
+            pdfUrl: "",
+            viewUrl: "",
+            html: htmlContent,
+            downloadTriggered: false
+          });
+        } else {
+          downloadBlob();
+        }
+      } finally {
+        setDownloadingPDF(false);
+      }
+    }, 100);
   };
 
   // If Preview Mode is active, render responsive document view with Back, Cancel & Download buttons
@@ -588,7 +608,7 @@ const DayReport = () => {
             <button
               onClick={handleDownloadPDF}
               disabled={downloadingPDF}
-              className="flex items-center space-x-2 px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition-all shadow-md disabled:opacity-50"
+              className="flex items-center space-x-2 px-5 py-2 bg-[#14532d] hover:bg-[#166534] text-white border border-[#14532d] rounded-xl text-xs font-bold transition-all shadow-md disabled:opacity-50 cursor-pointer"
             >
               {downloadingPDF ? (
                 <>
@@ -604,7 +624,8 @@ const DayReport = () => {
             </button>
             <button
               onClick={handleDirectPrint}
-              className="flex items-center space-x-2 px-5 py-2 bg-primary-600 hover:bg-primary-500 text-white rounded-xl text-xs font-bold transition-all shadow-md"
+              disabled={downloadingPDF}
+              className="flex items-center space-x-2 px-5 py-2 bg-[#1a1208] hover:bg-[#33281b] text-white border border-[#1a1208] rounded-xl text-xs font-bold transition-all shadow-md disabled:opacity-50 cursor-pointer"
             >
               <Printer className="h-4 w-4" />
               <span>Print</span>
@@ -875,6 +896,12 @@ const DayReport = () => {
           </div>
         </div>
       )}
+
+      <MobilePrintSheet
+        isOpen={Boolean(mobilePrintSheet)}
+        data={mobilePrintSheet}
+        onClose={() => setMobilePrintSheet(null)}
+      />
 
       </div>
     );

@@ -848,5 +848,164 @@ router.get('/day-report', authMiddleware, async (req, res) => {
   }
 });
 
+const crypto = require('crypto');
+const { redis, isRedisAvailable } = require('../utils/redisClient');
+
+// ==========================================
+// PRINT SNAPSHOTS (for Android WebView DownloadManager & external Chrome Print)
+// Short-lived (30 min) opaque capability IDs — zero JWT exposed in URLs.
+// ==========================================
+const PRINT_SNAP_TTL_SEC = 1800;
+const memorySnapshots = new Map();
+
+const sanitizePdfName = (name) => {
+  const base = String(name || 'document')
+    .replace(/[^a-zA-Z0-9._-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 80) || 'document';
+  return base.toLowerCase().endsWith('.pdf') ? base : `${base}.pdf`;
+};
+
+const pruneMemorySnapshots = () => {
+  const now = Date.now();
+  for (const [k, v] of memorySnapshots.entries()) {
+    if (now > v.expiresAt) memorySnapshots.delete(k);
+  }
+  while (memorySnapshots.size > 25) {
+    const oldestKey = memorySnapshots.keys().next().value;
+    memorySnapshots.delete(oldestKey);
+  }
+};
+
+const saveSnapshotData = async (id, { html, pdfBase64, filename, title }) => {
+  const meta = {
+    filename: sanitizePdfName(filename),
+    title: String(title || 'Print Document').slice(0, 120),
+    hasHtml: Boolean(html),
+    hasPdf: Boolean(pdfBase64)
+  };
+  if (isRedisAvailable() && redis) {
+    try {
+      const pipe = redis.pipeline();
+      pipe.setex(`print:snap:${id}:meta`, PRINT_SNAP_TTL_SEC, JSON.stringify(meta));
+      if (html) pipe.setex(`print:snap:${id}:html`, PRINT_SNAP_TTL_SEC, html);
+      if (pdfBase64) pipe.setex(`print:snap:${id}:pdf`, PRINT_SNAP_TTL_SEC, pdfBase64);
+      await pipe.exec();
+      return meta;
+    } catch (e) {
+      console.warn('Print snapshot Redis write failed, using memory fallback:', e.message);
+    }
+  }
+  pruneMemorySnapshots();
+  memorySnapshots.set(id, {
+    meta,
+    html: html || null,
+    pdfBase64: pdfBase64 || null,
+    expiresAt: Date.now() + PRINT_SNAP_TTL_SEC * 1000
+  });
+  return meta;
+};
+
+const loadSnapshotField = async (id, field) => {
+  if (!/^[a-f0-9]{32}$/.test(String(id || ''))) return null;
+  if (isRedisAvailable() && redis) {
+    try {
+      const val = await redis.get(`print:snap:${id}:${field}`);
+      if (val !== null) return val;
+    } catch (e) {
+      // fall through to memory
+    }
+  }
+  const entry = memorySnapshots.get(id);
+  if (!entry || Date.now() > entry.expiresAt) {
+    if (entry) memorySnapshots.delete(id);
+    return null;
+  }
+  if (field === 'meta') return JSON.stringify(entry.meta);
+  if (field === 'html') return entry.html;
+  if (field === 'pdf') return entry.pdfBase64;
+  return null;
+};
+
+// POST /api/reports/print-snapshot (auth required)
+router.post('/print-snapshot', authMiddleware, async (req, res) => {
+  try {
+    const { html, pdfBase64, filename, title } = req.body || {};
+    if (!html && !pdfBase64) {
+      return res.status(400).json({ message: 'html or pdfBase64 is required' });
+    }
+    const cleanPdfB64 = pdfBase64
+      ? String(pdfBase64).replace(/^data:application\/pdf;[^,]*,/, '').trim()
+      : null;
+
+    if (cleanPdfB64 && cleanPdfB64.length > 14 * 1024 * 1024) {
+      return res.status(413).json({ message: 'PDF is too large' });
+    }
+
+    const id = crypto.randomBytes(16).toString('hex');
+    const meta = await saveSnapshotData(id, {
+      html: html ? String(html) : null,
+      pdfBase64: cleanPdfB64,
+      filename,
+      title
+    });
+
+    res.json({
+      id,
+      filename: meta.filename,
+      viewUrl: `/api/reports/print-snapshot/${id}/view`,
+      pdfUrl: `/api/reports/print-snapshot/${id}/pdf`,
+      pdfInlineUrl: `/api/reports/print-snapshot/${id}/pdf?inline=1`
+    });
+  } catch (err) {
+    console.error('Error saving print snapshot:', err);
+    res.status(500).json({ message: 'Failed to prepare print snapshot' });
+  }
+});
+
+// GET /api/reports/print-snapshot/:id/view (HTML view with optional ?autoprint=1)
+router.get('/print-snapshot/:id/view', async (req, res) => {
+  try {
+    const html = await loadSnapshotField(req.params.id, 'html');
+    if (!html) {
+      return res.status(404).send(`<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Print Link Expired</title></head><body style="font-family:Arial,sans-serif;padding:32px;text-align:center;color:#1a1208;background:#fbf9f4;"><h2>Print link expire ho gaya hai</h2><p>App mein wapas jakar dubara <strong>Print / Download PDF</strong> dabayein.</p><button onclick="history.back()" style="margin-top:12px;padding:10px 20px;background:#1a1208;color:#fff;border:none;border-radius:8px;font-weight:bold;">Back</button></body></html>`);
+    }
+    let outHtml = html;
+    if (req.query.autoprint === '1' && !outHtml.includes('__AUTO_PRINT_TRIGGERED__')) {
+      const autoScript = `<script>/*__AUTO_PRINT_TRIGGERED__*/window.addEventListener('load',function(){setTimeout(function(){try{window.print();}catch(e){}},400);});</script>`;
+      outHtml = outHtml.includes('</body>') ? outHtml.replace('</body>', `${autoScript}</body>`) : outHtml + autoScript;
+    }
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(outHtml);
+  } catch (err) {
+    res.status(500).send('Failed to load print view');
+  }
+});
+
+// GET /api/reports/print-snapshot/:id/pdf (Real PDF download via Android DownloadManager)
+router.get('/print-snapshot/:id/pdf', async (req, res) => {
+  try {
+    const metaRaw = await loadSnapshotField(req.params.id, 'meta');
+    const pdfBase64 = await loadSnapshotField(req.params.id, 'pdf');
+    if (!metaRaw || !pdfBase64) {
+      return res.status(404).send('PDF link expired. Please generate PDF again from the app.');
+    }
+    const meta = JSON.parse(metaRaw);
+    const pdfBuffer = Buffer.from(pdfBase64, 'base64');
+    const disposition = req.query.inline === '1' ? 'inline' : 'attachment';
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `${disposition}; filename="${sanitizePdfName(meta.filename)}"`);
+    res.setHeader('Content-Length', pdfBuffer.length);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(pdfBuffer);
+  } catch (err) {
+    console.error('Error streaming print PDF:', err);
+    res.status(500).send('Failed to stream PDF');
+  }
+});
+
 module.exports = router;
 

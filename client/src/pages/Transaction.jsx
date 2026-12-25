@@ -1,10 +1,17 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import axios from 'axios';
-import { ArrowLeft, Search, Edit3, Plus, X, Printer, Check, ListFilter, Trash2, Loader2 } from 'lucide-react';
+import { ArrowLeft, Search, Edit3, Plus, X, Printer, Download, Check, ListFilter, Trash2, Loader2 } from 'lucide-react';
 import Toast from '../components/Toast';
+import MobilePrintSheet from '../components/MobilePrintSheet';
 import { formatIndianCurrency } from '../utils/format';
 import { getMinAllowedDateForCurrentUser } from '../utils/dateGuard';
+import {
+  isAndroidWebView,
+  generatePdfFromElement,
+  savePrintSnapshot,
+  triggerServerPdfDownload
+} from '../utils/printHelper';
 
 const Transaction = () => {
   const location = useLocation();
@@ -81,6 +88,8 @@ const Transaction = () => {
   // Print Profile
   const [printProfile, setPrintProfile] = useState(null);
   const [isPrintMode, setIsPrintMode] = useState(false);
+  const [txPdfBusy, setTxPdfBusy] = useState(false);
+  const [mobilePrintSheet, setMobilePrintSheet] = useState(null);
 
   // --- TIME & COMPANY METRICS ---
   const fetchActiveCompany = async () => {
@@ -439,12 +448,42 @@ const Transaction = () => {
       const res = await axios.get(`/api/transactions/${transactionId}/print`);
       setPrintProfile(res.data);
       setIsPrintMode(true);
-      setTimeout(() => {
-        window.print();
-        setIsPrintMode(false);
-      }, 300);
     } catch (err) {
       triggerToast('Print compile error', 'error');
+    }
+  };
+
+  const handleDownloadTxPdf = async () => {
+    const el = document.getElementById('tx-receipt-pdf-content');
+    if (!el || !printProfile) return;
+    const rcptNo = printProfile.transaction?.transactionNo || 'receipt';
+    const filename = `Girvi_Receipt_${rcptNo}.pdf`;
+    const title = `Receipt #${rcptNo}`;
+    setTxPdfBusy(true);
+    try {
+      const { base64, worker } = await generatePdfFromElement(el, { filename, margin: [6, 6, 6, 6] });
+      const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>body{font-family:Arial,sans-serif;padding:16px;color:#000;}@media print{.no-print{display:none!important;}}</style></head><body>${el.outerHTML}</body></html>`;
+      if (isAndroidWebView()) {
+        const snap = await savePrintSnapshot({ html, pdfBase64: base64, filename, title });
+        if (snap.pdfUrl) triggerServerPdfDownload(snap.pdfUrl);
+        setMobilePrintSheet({
+          title,
+          filename: snap.filename,
+          pdfUrl: snap.pdfUrl,
+          viewUrl: snap.viewUrl,
+          html,
+          downloadTriggered: Boolean(snap.pdfUrl)
+        });
+        triggerToast('PDF download started! Phone Downloads check karein.');
+      } else {
+        await worker.save();
+        triggerToast(`Downloaded ${filename}`);
+      }
+    } catch (err) {
+      console.error('Tx PDF error:', err);
+      triggerToast('PDF download error', 'error');
+    } finally {
+      setTxPdfBusy(false);
     }
   };
 
@@ -572,49 +611,86 @@ const Transaction = () => {
   if (isPrintMode && printProfile) {
     const { transaction: pt, company: pc } = printProfile;
     return (
-      <div className="print-area p-8 text-black bg-white min-h-screen text-xs font-mono">
-        <div className="flex justify-between items-center border-b border-black pb-4">
-          <div>
-            <h1 className="text-2xl font-bold uppercase tracking-wider">{pc.name}</h1>
-            <p>{pc.address}</p>
-            <p>GSTIN: {pc.gstin}</p>
-          </div>
-          <div className="text-right font-sans">
-            <h2 className="text-base font-bold border border-black px-2 py-1 uppercase">{pt.transactionNo}</h2>
-            <p className="mt-1">Date: {new Date(pt.tranDate).toLocaleDateString()}</p>
+      <div className="min-h-screen bg-[#fbf9f4] p-2 sm:p-6 space-y-4">
+        <div className="no-print max-w-3xl mx-auto flex flex-wrap items-center justify-between gap-2 bg-[#1a1208] text-white p-3 rounded-xl shadow">
+          <button
+            type="button"
+            onClick={() => setIsPrintMode(false)}
+            className="px-3 py-1.5 bg-white hover:bg-[#f5ede0] text-[#1a1208] border border-[#bfae9a] rounded-lg text-xs font-black flex items-center gap-1.5 cursor-pointer"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            <span>Back</span>
+          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={txPdfBusy}
+              onClick={handleDownloadTxPdf}
+              className="px-3.5 py-1.5 bg-[#14532d] hover:bg-[#166534] text-white border border-[#14532d] rounded-lg text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+            >
+              <Download className="h-4 w-4" />
+              <span>{txPdfBusy ? 'Preparing...' : 'Download PDF'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => (isAndroidWebView() ? handleDownloadTxPdf() : window.print())}
+              className="px-3.5 py-1.5 bg-[#8c5a2b] hover:bg-[#744920] text-white border border-[#f5e6c8]/40 rounded-lg text-xs font-black flex items-center gap-1.5 cursor-pointer"
+            >
+              <Printer className="h-4 w-4" />
+              <span>Print</span>
+            </button>
           </div>
         </div>
-        <div className="my-6 space-y-2 text-sm leading-relaxed font-sans">
-          <p>Received with thanks from <span className="font-bold uppercase">{pt.customerId?.name}</span></p>
-          <p>Against Gold Loan Deal Reference <span className="font-bold">#{pt.dealId?.dealNo}</span></p>
-          {(() => {
-            const items = pt.dealId?.items || [];
-            if (!items.length) return null;
-            return (
-              <div className="text-xs bg-slate-50 p-2 border border-black/30 rounded font-sans space-y-1">
-                <div className="font-bold uppercase tracking-wider text-[10px] text-gray-700">Mortgaged Items (गहने):</div>
-                <div className="flex flex-wrap gap-2 text-black font-semibold">
-                  {items.map((it, idx) => (
-                    <span key={idx} className="border border-black/20 bg-white px-2 py-0.5 rounded text-xs">
-                      {it.itemName} ({it.pcs || 1} pcs{(it.netWeight || it.grossWeight) ? `, ${it.netWeight || it.grossWeight}g` : ''})
-                    </span>
-                  ))}
+        <div id="tx-receipt-pdf-content" className="print-area max-w-3xl mx-auto p-6 sm:p-8 text-black bg-white border border-black/20 rounded-xl shadow text-xs font-mono">
+          <div className="flex justify-between items-center border-b border-black pb-4">
+            <div>
+              <h1 className="text-2xl font-bold uppercase tracking-wider">{pc.name}</h1>
+              <p>{pc.address}</p>
+              <p>GSTIN: {pc.gstin}</p>
+            </div>
+            <div className="text-right font-sans">
+              <h2 className="text-base font-bold border border-black px-2 py-1 uppercase">{pt.transactionNo}</h2>
+              <p className="mt-1">Date: {new Date(pt.tranDate).toLocaleDateString()}</p>
+            </div>
+          </div>
+          <div className="my-6 space-y-2 text-sm leading-relaxed font-sans">
+            <p>Received with thanks from <span className="font-bold uppercase">{pt.customerId?.name}</span></p>
+            <p>Against Gold Loan Deal Reference <span className="font-bold">#{pt.dealId?.dealNo}</span></p>
+            {(() => {
+              const items = pt.dealId?.items || [];
+              if (!items.length) return null;
+              return (
+                <div className="text-xs bg-slate-50 p-2 border border-black/30 rounded font-sans space-y-1">
+                  <div className="font-bold uppercase tracking-wider text-[10px] text-gray-700">Mortgaged Items (गहने):</div>
+                  <div className="flex flex-wrap gap-2 text-black font-semibold">
+                    {items.map((it, idx) => (
+                      <span key={idx} className="border border-black/20 bg-white px-2 py-0.5 rounded text-xs">
+                        {it.itemName} ({it.pcs || 1} pcs{(it.netWeight || it.grossWeight) ? `, ${it.netWeight || it.grossWeight}g` : ''})
+                      </span>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            );
-          })()}
-          {(pt.remarks || pt.dealId?.remarks) && (
-            <p className="text-xs italic bg-slate-100 p-2 border border-slate-300 rounded font-sans">
-              <strong>Remarks:</strong> {pt.remarks || pt.dealId?.remarks}
-            </p>
-          )}
-          <div className="grid grid-cols-2 gap-4 pt-2 font-mono text-xs border border-black p-3">
-            <p>Principal Repaid: ₹{formatIndianCurrency(pt.principle?.amountPaid || 0)}</p>
-            <p>Interest Repaid: ₹{formatIndianCurrency(pt.compound?.amountPaid || 0)}</p>
-            <p>Discount Allowed: ₹{formatIndianCurrency(pt.discount || 0)}</p>
-            <p className="font-sans font-bold text-sm col-span-2 border-t pt-1">Net Collection: ₹{formatIndianCurrency(pt.totalPaid)}</p>
+              );
+            })()}
+            {(pt.remarks || pt.dealId?.remarks) && (
+              <p className="text-xs italic bg-slate-100 p-2 border border-slate-300 rounded font-sans">
+                <strong>Remarks:</strong> {pt.remarks || pt.dealId?.remarks}
+              </p>
+            )}
+            <div className="grid grid-cols-2 gap-4 pt-2 font-mono text-xs border border-black p-3">
+              <p>Principal Repaid: ₹{formatIndianCurrency(pt.principle?.amountPaid || 0)}</p>
+              <p>Interest Repaid: ₹{formatIndianCurrency(pt.compound?.amountPaid || 0)}</p>
+              <p>Discount Allowed: ₹{formatIndianCurrency(pt.discount || 0)}</p>
+              <p className="font-sans font-bold text-sm col-span-2 border-t pt-1">Net Collection: ₹{formatIndianCurrency(pt.totalPaid)}</p>
+            </div>
           </div>
         </div>
+        <MobilePrintSheet
+          isOpen={Boolean(mobilePrintSheet)}
+          data={mobilePrintSheet}
+          onClose={() => setMobilePrintSheet(null)}
+        />
+        {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
       </div>
     );
   }

@@ -17,6 +17,7 @@ const app = express();
 
 // Initialize Middlewares
 app.use(cors());
+app.use('/api/reports/print-snapshot', express.json({ limit: '15mb' }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 

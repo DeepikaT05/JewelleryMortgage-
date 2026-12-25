@@ -3,8 +3,16 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import ConfirmationModal from '../components/ConfirmationModal';
 import Toast from '../components/Toast';
+import MobilePrintSheet from '../components/MobilePrintSheet';
 import { formatIndianCurrency } from '../utils/format';
 import { getMinAllowedDateForCurrentUser } from '../utils/dateGuard';
+import {
+  isAndroidWebView,
+  generatePdfFromElement,
+  savePrintSnapshot,
+  triggerServerPdfDownload,
+  openPrintHtmlWindow
+} from '../utils/printHelper';
 import { 
   Plus, 
   Trash2, 
@@ -13,6 +21,7 @@ import {
   X,
   Save,
   Printer,
+  Download,
   Edit2,
   Edit3,
   Copy,
@@ -126,6 +135,8 @@ const DealMaster = () => {
   const [isPrintMode, setIsPrintMode] = useState(false);
   const [showDealPrintModal, setShowDealPrintModal] = useState(false);
   const [dealPrintModalData, setDealPrintModalData] = useState(null);
+  const [dealPdfBusy, setDealPdfBusy] = useState(false);
+  const [mobilePrintSheet, setMobilePrintSheet] = useState(null);
 
   const [defaultSettings, setDefaultSettings] = useState({
     defaultArea: '',
@@ -947,17 +958,10 @@ const DealMaster = () => {
     await handleAddNewDeal();
   };
 
-  const handlePrintDealVoucher = (printData) => {
-    if (!printData) return;
+  const buildDealVoucherHtml = (printData) => {
     const pd = printData.deal;
     const pc = printData.company || companyDetails;
     const pt = printData.terms || '';
-
-    const printWin = window.open('', '_blank');
-    if (!printWin) {
-      window.print();
-      return;
-    }
 
     const itemsRowsHtml = (pd.items || []).map((it, idx) => `
       <tr>
@@ -979,14 +983,16 @@ const DealMaster = () => {
     const totalNet = (pd.items || []).reduce((sum, i) => sum + Number(i.netWeight || 0), 0).toFixed(3);
     const totalEst = (pd.items || []).reduce((sum, i) => sum + Number(i.estimatedValue || 0), 0);
 
-    printWin.document.write(`
+    return `
       <!DOCTYPE html>
       <html>
         <head>
+          <meta charset="utf-8" />
+          <meta name="viewport" content="width=device-width, initial-scale=1" />
           <title>Girvi Deal #${pd.dealNo} - ${pd.customerId?.name || ''}</title>
           <style>
             * { box-sizing: border-box; margin: 0; padding: 0; }
-            body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; padding: 20px; color: #000; font-size: 11px; }
+            body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; padding: 16px; color: #000; font-size: 11px; background: #fff; }
             .header { display: flex; justify-content: space-between; border-bottom: 2px solid #000; padding-bottom: 10px; margin-bottom: 12px; }
             .comp-name { font-size: 20px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.5px; }
             .deal-tag { border: 2px solid #000; padding: 4px 12px; text-align: center; }
@@ -1031,8 +1037,8 @@ const DealMaster = () => {
               <p>Mobile: <strong>${pd.customerId?.mobile || '-'}</strong></p>
             </div>
             <div>
-              <div class="section-title">Pledge & Financial Terms (गिरवी ऋण विवरण)</div>
-              <p style="font-size:13px;font-weight:bold;color:#b45309;">Loan Amount: ₹${formatIndianCurrency(pd.dealAmount)}</p>
+              <div class="section-title">Pledge &amp; Financial Terms (गिरवी ऋण विवरण)</div>
+              <p style="font-size:13px;font-weight:bold;color:#1a1208;">Loan Amount: ₹${formatIndianCurrency(pd.dealAmount)}</p>
               <p>Interest Rate: <strong>${pd.interestRatePerMonth}% / month</strong> (₹${formatIndianCurrency(pd.interestAmountPerMonth)}/mo)</p>
               <p>Return Period: <strong>${pd.returnPeriodMonths || 12} Months</strong></p>
               ${pd.refNo ? `<p>Reference / Deal Ref: <strong>${pd.refNo}</strong></p>` : ''}
@@ -1046,13 +1052,14 @@ const DealMaster = () => {
               <tr>
                 <th style="width:4%;text-align:center;">#</th>
                 <th style="width:10%;">Metal</th>
-                <th style="width:28%;">Item Name</th>
+                <th style="width:26%;">Item Name</th>
                 <th style="width:6%;text-align:right;">Pcs</th>
-                <th style="width:10%;text-align:right;">Gross Wt</th>
-                <th style="width:10%;text-align:right;">Less Wt</th>
-                <th style="width:10%;text-align:right;">Net Wt</th>
-                <th style="width:7%;text-align:right;">Purity</th>
-                <th style="width:15%;text-align:right;">Est. Valuation</th>
+                <th style="width:9%;text-align:right;">Gross Wt</th>
+                <th style="width:9%;text-align:right;">Less Wt</th>
+                <th style="width:9%;text-align:right;">Net Wt</th>
+                <th style="width:6%;text-align:right;">Purity</th>
+                <th style="width:8%;text-align:right;">Pure Wt</th>
+                <th style="width:13%;text-align:right;">Est. Value</th>
               </tr>
             </thead>
             <tbody>
@@ -1065,7 +1072,7 @@ const DealMaster = () => {
                 <td style="text-align:right;">${totalGross}g</td>
                 <td></td>
                 <td style="text-align:right;">${totalNet}g</td>
-                <td></td>
+                <td colspan="2"></td>
                 <td style="text-align:right;font-size:11px;color:#000;">₹${formatIndianCurrency(totalEst)}</td>
               </tr>
             </tfoot>
@@ -1073,7 +1080,7 @@ const DealMaster = () => {
 
           ${pt ? `
             <div style="border:1px solid #ccc;padding:8px;font-size:9px;color:#333;margin-top:10px;line-height:1.4;">
-              <strong>Terms & Conditions:</strong><br/>
+              <strong>Terms &amp; Conditions:</strong><br/>
               ${pt}
             </div>
           ` : ''}
@@ -1082,16 +1089,89 @@ const DealMaster = () => {
             <div class="sig-box">Borrower Signature (ऋणी के हस्ताक्षर)</div>
             <div class="sig-box">For ${pc?.name || 'Authorised Signatory'}</div>
           </div>
-
-          <script>
-            window.onload = function() {
-              window.print();
-            };
-          </script>
         </body>
       </html>
-    `);
-    printWin.document.close();
+    `;
+  };
+
+  const prepareDealPdfSnapshot = async (printData, triggerDownload = true) => {
+    const dealNo = printData?.deal?.dealNo || 'deal';
+    const safeCust = String(printData?.deal?.customerId?.name || '').replace(/[^a-zA-Z0-9]+/g, '_').slice(0, 25);
+    const filename = `Girvi_Deal_${dealNo}${safeCust ? '_' + safeCust : ''}.pdf`;
+    const title = `Girvi Deal #${dealNo}`;
+    const html = buildDealVoucherHtml(printData);
+    const el = document.getElementById('deal-receipt-pdf-content');
+
+    setDealPdfBusy(true);
+    try {
+      let pdfBase64 = null;
+      let worker = null;
+      if (el) {
+        const res = await generatePdfFromElement(el, { filename, margin: [6, 6, 6, 6] });
+        pdfBase64 = res.base64;
+        worker = res.worker;
+      }
+
+      if (isAndroidWebView()) {
+        const snap = await savePrintSnapshot({ html, pdfBase64, filename, title });
+        if (triggerDownload && snap.pdfUrl) {
+          triggerServerPdfDownload(snap.pdfUrl);
+        }
+        setMobilePrintSheet({
+          title,
+          filename: snap.filename,
+          pdfUrl: snap.pdfUrl,
+          viewUrl: snap.viewUrl,
+          html,
+          downloadTriggered: Boolean(triggerDownload && snap.pdfUrl)
+        });
+        triggerToast(triggerDownload ? 'PDF download started! Phone Downloads check karein.' : 'Print options ready!');
+      } else if (triggerDownload) {
+        if (worker) {
+          await worker.save();
+          triggerToast(`Downloaded ${filename}`);
+        } else {
+          const snap = await savePrintSnapshot({ html, pdfBase64, filename, title });
+          if (snap.pdfUrl) triggerServerPdfDownload(snap.pdfUrl);
+        }
+      } else {
+        const snap = await savePrintSnapshot({ html, pdfBase64, filename, title });
+        setMobilePrintSheet({
+          title,
+          filename: snap.filename,
+          pdfUrl: snap.pdfUrl,
+          viewUrl: snap.viewUrl,
+          html,
+          downloadTriggered: false
+        });
+      }
+    } catch (err) {
+      console.error('Deal PDF error:', err);
+      triggerToast('PDF banane mein error aaya — Print Preview try karein.', 'error');
+      setMobilePrintSheet({
+        title,
+        filename,
+        pdfUrl: '',
+        viewUrl: '',
+        html,
+        downloadTriggered: false
+      });
+    } finally {
+      setDealPdfBusy(false);
+    }
+  };
+
+  const handlePrintDealVoucher = (printData) => {
+    if (!printData) return;
+    if (isAndroidWebView()) {
+      prepareDealPdfSnapshot(printData, true);
+      return;
+    }
+    const html = buildDealVoucherHtml(printData);
+    const opened = openPrintHtmlWindow(html, `Girvi Deal #${printData.deal?.dealNo || ''}`, true);
+    if (!opened) {
+      window.print();
+    }
   };
 
   const handleDealPrint = async () => {
@@ -2468,11 +2548,22 @@ const DealMaster = () => {
                   <p className="text-xs text-slate-400">Review &amp; print voucher. Click close (X) when finished.</p>
                 </div>
               </div>
-              <div className="flex items-center space-x-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
+                  disabled={dealPdfBusy}
+                  onClick={() => prepareDealPdfSnapshot(dealPrintModalData, true)}
+                  className="px-3 py-1.5 bg-[#14532d] hover:bg-[#166534] text-white border border-[#14532d] font-black rounded-lg text-xs flex items-center space-x-1.5 shadow transition-all cursor-pointer disabled:opacity-60"
+                  title="Download PDF to Phone / Computer"
+                >
+                  <Download className="h-4 w-4" />
+                  <span>{dealPdfBusy ? 'Preparing...' : 'Download PDF'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={dealPdfBusy}
                   onClick={() => handlePrintDealVoucher(dealPrintModalData)}
-                  className="px-3.5 py-1.5 bg-amber-600 hover:bg-amber-500 text-slate-950 font-black rounded-lg text-xs flex items-center space-x-1.5 shadow-lg shadow-amber-600/30 transition-all cursor-pointer"
+                  className="px-3 py-1.5 bg-[#1a1208] hover:bg-[#33281b] text-white border border-[#1a1208] font-black rounded-lg text-xs flex items-center space-x-1.5 shadow transition-all cursor-pointer disabled:opacity-60"
                   title="Print to WiFi / Network / USB Printer"
                 >
                   <Printer className="h-4 w-4" />
@@ -2481,17 +2572,17 @@ const DealMaster = () => {
                 <button
                   type="button"
                   onClick={handleCloseDealPrintModal}
-                  className="p-1.5 text-slate-400 hover:text-[#1a1208] hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+                  className="p-1.5 text-[#1a1208] bg-white hover:bg-[#f5ede0] border border-[#bfae9a] rounded-lg transition-colors cursor-pointer"
                   title="Close (Cut)"
                 >
-                  <X className="h-6 w-6" />
+                  <X className="h-5 w-5" />
                 </button>
               </div>
             </div>
 
             {/* Modal Content - Scrollable Printable Voucher Sheet */}
             <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-slate-900/60">
-              <div className="bg-white text-black p-6 sm:p-8 rounded-xl shadow-lg border border-gray-300 text-xs font-sans max-w-3xl mx-auto">
+              <div id="deal-receipt-pdf-content" className="bg-white text-black p-6 sm:p-8 rounded-xl shadow-lg border border-gray-300 text-xs font-sans max-w-3xl mx-auto">
                 {/* Header */}
                 <div className="flex justify-between items-start border-b-2 border-black pb-4 mb-4">
                   <div>
@@ -2620,15 +2711,25 @@ const DealMaster = () => {
             </div>
 
             {/* Modal Footer */}
-            <div className="flex justify-between items-center px-4 sm:px-6 py-3 bg-slate-900 border-t border-slate-800">
-              <span className="text-xs text-slate-400">
-                Print ready on standard paper &amp; WiFi/Network printers.
+            <div className="flex flex-wrap justify-between items-center gap-2 px-4 sm:px-6 py-3 bg-[#f5ede0] border-t border-[#bfae9a]">
+              <span className="text-xs text-[#524434] font-medium">
+                Phone par <strong>Download PDF</strong> ya <strong>Print Receipt</strong> (Chrome link) use karein.
               </span>
-              <div className="flex space-x-3">
+              <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
+                  disabled={dealPdfBusy}
+                  onClick={() => prepareDealPdfSnapshot(dealPrintModalData, true)}
+                  className="px-4 py-2 bg-[#14532d] hover:bg-[#166534] text-white border border-[#14532d] font-black rounded-xl text-xs flex items-center space-x-1.5 shadow cursor-pointer disabled:opacity-60"
+                >
+                  <Download className="h-4 w-4" />
+                  <span>{dealPdfBusy ? 'Preparing...' : 'Download PDF'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={dealPdfBusy}
                   onClick={() => handlePrintDealVoucher(dealPrintModalData)}
-                  className="px-4 py-2 bg-amber-600 hover:bg-amber-500 text-slate-950 font-black rounded-xl text-xs flex items-center space-x-2 shadow-lg cursor-pointer"
+                  className="px-4 py-2 bg-[#1a1208] hover:bg-[#33281b] text-white border border-[#1a1208] font-black rounded-xl text-xs flex items-center space-x-1.5 shadow cursor-pointer disabled:opacity-60"
                 >
                   <Printer className="h-4 w-4" />
                   <span>Print Receipt</span>
@@ -2636,7 +2737,7 @@ const DealMaster = () => {
                 <button
                   type="button"
                   onClick={handleCloseDealPrintModal}
-                  className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold rounded-xl text-xs flex items-center space-x-1 cursor-pointer"
+                  className="px-4 py-2 bg-white hover:bg-[#eaddcd] text-[#1a1208] border border-[#bfae9a] font-bold rounded-xl text-xs flex items-center space-x-1 cursor-pointer"
                 >
                   <X className="h-4 w-4" />
                   <span>Close &amp; Next Deal</span>
@@ -2646,6 +2747,12 @@ const DealMaster = () => {
           </div>
         </div>
       )}
+
+      <MobilePrintSheet
+        isOpen={Boolean(mobilePrintSheet)}
+        data={mobilePrintSheet}
+        onClose={() => setMobilePrintSheet(null)}
+      />
 
       {toast && (
         <Toast
