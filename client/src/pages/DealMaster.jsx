@@ -961,19 +961,21 @@ const DealMaster = () => {
   const buildDealVoucherHtml = (printData) => {
     const pd = printData.deal;
     const pc = printData.company || companyDetails;
-    const pt = printData.terms || '';
+    const fmtDealDate = pd.dealDate
+      ? new Date(pd.dealDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+      : '-';
+    const custCode = pd.customerId?.customerCode || (pd.customerId?._id ? pd.customerId._id.slice(-6) : '-');
 
     const itemsRowsHtml = (pd.items || []).map((it, idx) => `
       <tr>
         <td style="text-align:center;">${idx + 1}</td>
-        <td>${it.metalType || ''}</td>
+        <td>${it.metalType || it.groupId?.groupName || '-'}</td>
         <td><strong>${it.itemName || ''}</strong></td>
         <td style="text-align:right;">${it.pcs || 1}</td>
-        <td style="text-align:right;">${(it.grossWeight || 0).toFixed(3)}g</td>
-        <td style="text-align:right;">${(it.lessWeight || 0).toFixed(3)}g</td>
-        <td style="text-align:right;"><strong>${(it.netWeight || 0).toFixed(3)}g</strong></td>
-        <td style="text-align:right;">${it.purityPercent || 0}%</td>
-        <td style="text-align:right;">${(it.pureWeight || 0).toFixed(3)}g</td>
+        <td style="text-align:right;">${Number(it.grossWeight || 0).toFixed(3)}g</td>
+        <td style="text-align:right;">${Number(it.lessWeight || 0).toFixed(3)}g</td>
+        <td style="text-align:right;"><strong>${Number(it.netWeight || 0).toFixed(3)}g</strong></td>
+        <td style="text-align:right;">${it.rate ? '₹' + formatIndianCurrency(it.rate) : '—'}</td>
         <td style="text-align:right;"><strong>₹${formatIndianCurrency(it.estimatedValue || 0)}</strong></td>
       </tr>
     `).join('');
@@ -992,102 +994,134 @@ const DealMaster = () => {
           <title>Girvi Deal #${pd.dealNo} - ${pd.customerId?.name || ''}</title>
           <style>
             * { box-sizing: border-box; margin: 0; padding: 0; }
-            body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; padding: 16px; color: #000; font-size: 11px; background: #fff; }
-            .header { display: flex; justify-content: space-between; border-bottom: 2px solid #000; padding-bottom: 10px; margin-bottom: 12px; }
-            .comp-name { font-size: 20px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.5px; }
-            .deal-tag { border: 2px solid #000; padding: 4px 12px; text-align: center; }
-            .deal-no { font-size: 18px; font-weight: 900; }
-            .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; border: 1px solid #000; padding: 10px; margin-bottom: 12px; background: #fafafa; }
-            .section-title { font-weight: 800; font-size: 10px; text-transform: uppercase; border-bottom: 1px solid #ccc; padding-bottom: 3px; margin-bottom: 6px; }
-            table { width: 100%; border-collapse: collapse; margin-bottom: 14px; font-size: 10px; }
-            th, td { border: 1px solid #333; padding: 5px 6px; }
-            th { background: #eee; font-weight: bold; text-transform: uppercase; font-size: 9px; }
+            body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; padding: 10px 12px; color: #000; font-size: 10px; background: #fff; }
+            .half-page { max-width: 780px; margin: 0 auto; }
+            .top-row { display: flex; justify-content: flex-end; align-items: center; gap: 10px; border-bottom: 1.5px solid #000; padding-bottom: 6px; margin-bottom: 8px; }
+            .deal-tag { border: 1.5px solid #000; padding: 2px 10px; text-align: center; background: #faf7f0; }
+            .deal-no { font-size: 14px; font-weight: 900; font-family: monospace; }
+            .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; border: 1px solid #000; padding: 7px 10px; margin-bottom: 8px; background: #fafafa; }
+            .info-col-right { border-left: 1px solid #cbd5e1; padding-left: 10px; }
+            .section-title { font-weight: 800; font-size: 8.5px; text-transform: uppercase; border-bottom: 1px solid #ccc; padding-bottom: 2px; margin-bottom: 4px; color: #333; }
+            .info-grid p { margin-bottom: 2px; line-height: 1.3; }
+            table { width: 100%; border-collapse: collapse; margin-bottom: 6px; font-size: 9.5px; }
+            th, td { border: 1px solid #222; padding: 3.5px 5px; }
+            th { background: #eee; font-weight: bold; text-transform: uppercase; font-size: 8.5px; }
             tfoot tr { background: #f0f0f0; font-weight: bold; }
-            .signatures { display: flex; justify-content: space-between; margin-top: 35px; padding-top: 10px; }
-            .sig-box { width: 40%; text-align: center; border-top: 1px solid #000; padding-top: 6px; font-weight: 600; font-size: 11px; }
+            .signatures { display: flex; justify-content: space-between; margin-top: 22px; margin-bottom: 10px; }
+            .sig-box { width: 38%; text-align: center; border-top: 1px solid #000; padding-top: 3px; font-weight: 700; font-size: 9.5px; }
+            .cut-line { border-top: 1.5px dashed #333; margin: 10px 0 8px 0; text-align: center; position: relative; height: 10px; }
+            .cut-line span { position: relative; top: -7px; background: #fff; padding: 0 8px; font-size: 8.5px; font-weight: 700; color: #333; letter-spacing: 0.4px; }
+            .cust-slip { border: 1.5px solid #000; padding: 7px 10px; background: #fcfbf7; }
+            .cust-slip-hdr { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #999; padding-bottom: 3px; margin-bottom: 5px; font-size: 9.5px; font-weight: 800; text-transform: uppercase; }
+            .cust-slip-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px 12px; font-size: 9.5px; }
+            .slip-lbl { display: block; font-size: 7.5px; text-transform: uppercase; color: #555; font-weight: 700; }
+            .slip-val { font-weight: 800; color: #000; font-size: 10.5px; }
+            .slip-amt { font-weight: 900; color: #000; font-size: 12.5px; font-family: monospace; }
             @media print {
-              body { padding: 10px; }
-              @page { size: A4 portrait; margin: 10mm; }
+              body { padding: 4mm 6mm; }
+              @page { size: A4 portrait; margin: 6mm; }
+              .half-page { page-break-inside: avoid; }
             }
           </style>
         </head>
         <body>
-          <div class="header">
-            <div>
-              <div class="comp-name">${pc?.name || 'JEWELLERY MORTGAGE STORE'}</div>
-              <div style="font-size:11px;">${pc?.address || ''}${pc?.city ? ', ' + pc.city : ''}${pc?.pin ? ' - ' + pc.pin : ''}</div>
-              <div style="font-size:10px;">${pc?.phone ? 'Ph: ' + pc.phone : ''} ${pc?.gstin ? ' | GSTIN: ' + pc.gstin : ''}</div>
-            </div>
-            <div style="text-align:right;">
+          <div class="half-page">
+            <div class="top-row">
+              <div style="text-align:right;font-size:10px;font-weight:700;">
+                Deal Date: <span style="font-family:monospace;">${fmtDealDate}</span>
+              </div>
               <div class="deal-tag">
-                <span style="font-size:9px;font-weight:bold;display:block;">DEAL VOUCHER</span>
+                <span style="font-size:7.5px;font-weight:bold;display:block;letter-spacing:0.5px;">DEAL NO</span>
                 <span class="deal-no">#${pd.dealNo}</span>
               </div>
-              <div style="margin-top:4px;font-weight:600;">Date: ${new Date(pd.dealDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</div>
             </div>
-          </div>
 
-          <div class="info-grid">
-            <div>
-              <div class="section-title">Borrower Details (ऋणी विवरण)</div>
-              <p style="font-size:13px;font-weight:bold;">${pd.customerId?.name || ''}</p>
-              ${pd.customerId?.fatherHusbandName ? `<p>S/o, W/o: <strong>${pd.customerId.fatherHusbandName}</strong></p>` : ''}
-              <p>Customer ID: <strong>#${pd.customerId?.customerCode || (pd.customerId?._id ? pd.customerId._id.slice(-6) : '')}</strong></p>
-              <p>Address: ${pd.customerId?.address || ''}${pd.customerId?.city ? ', ' + pd.customerId.city : ''}</p>
-              <p>Mobile: <strong>${pd.customerId?.mobile || '-'}</strong></p>
+            <div class="info-grid">
+              <div>
+                <div class="section-title">Borrower Details (ऋणी विवरण)</div>
+                <p style="font-size:11.5px;font-weight:800;">${pd.customerId?.name || ''}</p>
+                ${pd.customerId?.fatherHusbandName ? `<p>S/o, W/o: <strong>${pd.customerId.fatherHusbandName}</strong></p>` : ''}
+                <p>Customer ID: <strong>#${custCode}</strong></p>
+                <p>Address: ${pd.customerId?.address || ''}${pd.customerId?.city ? ', ' + pd.customerId.city : ''}</p>
+                <p>Mobile: <strong>${pd.customerId?.mobile || '-'}</strong></p>
+                ${pd.refNo ? `<p style="margin-top:3px;font-family:monospace;">Reference: <strong>${pd.refNo}</strong></p>` : ''}
+                ${pd.remarks ? `<p>Remarks: <em><strong>${pd.remarks}</strong></em></p>` : ''}
+              </div>
+              <div class="info-col-right">
+                <div class="section-title">Pledge &amp; Financials (ऋण विवरण)</div>
+                <p style="font-size:12px;font-weight:900;color:#1a1208;">Loan Amount: ₹${formatIndianCurrency(pd.dealAmount)}</p>
+                <p>Monthly Interest Rate: <strong>${pd.interestRatePerMonth}% / month</strong></p>
+                <p>Monthly Interest: <strong>₹${formatIndianCurrency(pd.interestAmountPerMonth)} / mo</strong></p>
+                <p>Return Period: <strong>${pd.returnPeriodMonths || 12} Months</strong></p>
+              </div>
             </div>
-            <div>
-              <div class="section-title">Pledge &amp; Financial Terms (गिरवी ऋण विवरण)</div>
-              <p style="font-size:13px;font-weight:bold;color:#1a1208;">Loan Amount: ₹${formatIndianCurrency(pd.dealAmount)}</p>
-              <p>Interest Rate: <strong>${pd.interestRatePerMonth}% / month</strong> (₹${formatIndianCurrency(pd.interestAmountPerMonth)}/mo)</p>
-              <p>Return Period: <strong>${pd.returnPeriodMonths || 12} Months</strong></p>
-              ${pd.refNo ? `<p>Reference / Deal Ref: <strong>${pd.refNo}</strong></p>` : ''}
-              ${pd.remarks ? `<p>Remarks: <em>${pd.remarks}</em></p>` : ''}
+
+            <div style="font-weight:800;font-size:9px;margin-bottom:3px;text-transform:uppercase;">Pledged Items (गिरवी रखे आभूषण)</div>
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:4%;text-align:center;">#</th>
+                  <th style="width:11%;">Metal</th>
+                  <th style="width:24%;">Item Name</th>
+                  <th style="width:6%;text-align:right;">Pcs</th>
+                  <th style="width:10%;text-align:right;">Gross Wt</th>
+                  <th style="width:10%;text-align:right;">Less Wt</th>
+                  <th style="width:10%;text-align:right;">Net Wt</th>
+                  <th style="width:11%;text-align:right;">Rate</th>
+                  <th style="width:14%;text-align:right;">Est. Value</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${itemsRowsHtml}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td colspan="3" style="text-align:right;">TOTAL:</td>
+                  <td style="text-align:right;">${totalPcs}</td>
+                  <td style="text-align:right;">${totalGross}g</td>
+                  <td></td>
+                  <td style="text-align:right;">${totalNet}g</td>
+                  <td></td>
+                  <td style="text-align:right;font-size:10px;color:#000;">₹${formatIndianCurrency(totalEst)}</td>
+                </tr>
+              </tfoot>
+            </table>
+
+            <div class="signatures">
+              <div class="sig-box">Borrower Signature (ऋणी हस्ताक्षर)</div>
+              <div class="sig-box">For ${pc?.name || 'Authorised Signatory'}</div>
             </div>
-          </div>
 
-          <div style="font-weight:bold;font-size:11px;margin-bottom:6px;text-transform:uppercase;">Pledged Collateral Items (गिरवी रखे जेवरात)</div>
-          <table>
-            <thead>
-              <tr>
-                <th style="width:4%;text-align:center;">#</th>
-                <th style="width:10%;">Metal</th>
-                <th style="width:26%;">Item Name</th>
-                <th style="width:6%;text-align:right;">Pcs</th>
-                <th style="width:9%;text-align:right;">Gross Wt</th>
-                <th style="width:9%;text-align:right;">Less Wt</th>
-                <th style="width:9%;text-align:right;">Net Wt</th>
-                <th style="width:6%;text-align:right;">Purity</th>
-                <th style="width:8%;text-align:right;">Pure Wt</th>
-                <th style="width:13%;text-align:right;">Est. Value</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${itemsRowsHtml}
-            </tbody>
-            <tfoot>
-              <tr>
-                <td colspan="3" style="text-align:right;">TOTAL:</td>
-                <td style="text-align:right;">${totalPcs}</td>
-                <td style="text-align:right;">${totalGross}g</td>
-                <td></td>
-                <td style="text-align:right;">${totalNet}g</td>
-                <td colspan="2"></td>
-                <td style="text-align:right;font-size:11px;color:#000;">₹${formatIndianCurrency(totalEst)}</td>
-              </tr>
-            </tfoot>
-          </table>
+            <div class="cut-line"><span>✂ Customer Copy — यहाँ से फाड़कर ग्राहक को दें ✂</span></div>
 
-          ${pt ? `
-            <div style="border:1px solid #ccc;padding:8px;font-size:9px;color:#333;margin-top:10px;line-height:1.4;">
-              <strong>Terms &amp; Conditions:</strong><br/>
-              ${pt}
+            <div class="cust-slip">
+              <div class="cust-slip-hdr">
+                <span>Customer Deal Details (ग्राहक विवरण)</span>
+                <span style="font-family:monospace;">Deal #${pd.dealNo}</span>
+              </div>
+              <div class="cust-slip-grid">
+                <div>
+                  <span class="slip-lbl">Name</span>
+                  <span class="slip-val">${pd.customerId?.name || '-'}</span>
+                </div>
+                <div>
+                  <span class="slip-lbl">Customer Code</span>
+                  <span class="slip-val" style="font-family:monospace;">#${custCode}</span>
+                </div>
+                <div>
+                  <span class="slip-lbl">Phone No.</span>
+                  <span class="slip-val" style="font-family:monospace;">${pd.customerId?.mobile || '-'}</span>
+                </div>
+                <div>
+                  <span class="slip-lbl">Deal Date</span>
+                  <span class="slip-val" style="font-family:monospace;">${fmtDealDate}</span>
+                </div>
+                <div style="grid-column: span 2;">
+                  <span class="slip-lbl">Deal Amount</span>
+                  <span class="slip-amt">₹${formatIndianCurrency(pd.dealAmount)}</span>
+                </div>
+              </div>
             </div>
-          ` : ''}
-
-          <div class="signatures">
-            <div class="sig-box">Borrower Signature (ऋणी के हस्ताक्षर)</div>
-            <div class="sig-box">For ${pc?.name || 'Authorised Signatory'}</div>
           </div>
         </body>
       </html>
@@ -1271,102 +1305,138 @@ const DealMaster = () => {
   };
 
   if (isPrintMode && printProfile) {
-    const { deal: pd, company: pc, terms: pt } = printProfile;
+    const { deal: pd, company: pc } = printProfile;
+    const fmtDealDate = pd.dealDate
+      ? new Date(pd.dealDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+      : '-';
+    const custCode = pd.customerId?.customerCode || (pd.customerId?._id ? pd.customerId._id.slice(-6) : '-');
+    const totalPcs = (pd.items || []).reduce((s, i) => s + Number(i.pcs || 0), 0);
+    const totalGross = (pd.items || []).reduce((s, i) => s + Number(i.grossWeight || 0), 0).toFixed(3);
+    const totalNet = (pd.items || []).reduce((s, i) => s + Number(i.netWeight || 0), 0).toFixed(3);
+    const totalEst = (pd.items || []).reduce((s, i) => s + Number(i.estimatedValue || 0), 0);
+
     return (
-      <div className="print-area p-8 text-black bg-white min-h-screen text-xs">
-        {/* Header: Company Details & Deal No */}
-        <div className="flex justify-between items-start border-b-2 border-black pb-4">
-          <div>
-            <h1 className="text-2xl font-black uppercase tracking-wider text-black">{pc?.name || 'Jewellery & Pawnbrokers'}</h1>
-            <p className="text-xs text-black">{pc?.address}{pc?.city ? `, ${pc?.city}` : ''}{pc?.pin ? ` - ${pc?.pin}` : ''}</p>
-            <p className="text-xs text-black">
-              {pc?.phone && `Ph: ${pc.phone}`}
-              {pc?.phone && pc?.gstin && ' | '}
-              {pc?.gstin && `GSTIN: ${pc.gstin}`}
-            </p>
+      <div className="print-area p-4 text-black bg-white min-h-screen text-[11px] max-w-3xl mx-auto">
+        {/* Top Row: Deal Date & Deal No (Right Side, No Company Heading) */}
+        <div className="flex justify-end items-center gap-3 border-b-2 border-black pb-2 mb-3">
+          <div className="text-right font-bold text-black">
+            Deal Date: <span className="font-mono">{fmtDealDate}</span>
           </div>
-          <div className="text-right flex flex-col items-end">
-            <div className="border-2 border-black px-3 py-1 text-center min-w-[110px]">
-              <span className="text-[10px] block font-bold uppercase text-black">DEAL NO</span>
-              <h2 className="text-lg font-black uppercase text-black">{pd.dealNo}</h2>
-            </div>
-            <p className="mt-1 font-semibold text-black">Date: {new Date(pd.dealDate).toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' })}</p>
-            {pd.refNo && <p className="text-xs font-mono font-bold text-black">Ref No: {pd.refNo}</p>}
+          <div className="border-2 border-black px-3 py-0.5 text-center min-w-[96px]">
+            <span className="text-[8px] block font-bold uppercase text-black">DEAL NO</span>
+            <h2 className="text-sm font-black uppercase font-mono text-black">#{pd.dealNo}</h2>
           </div>
         </div>
 
         {/* Borrower & Pledge Details */}
-        <div className="my-4 grid grid-cols-2 gap-4 border border-black p-4 rounded text-xs">
-          <div className="space-y-1">
-            <h3 className="font-bold text-[11px] uppercase tracking-wider text-black border-b border-gray-300 pb-1 mb-2">BORROWER DETAILS</h3>
-            <p className="font-black text-sm text-black">{pd.customerId?.name}</p>
-            <p className="font-mono text-xs text-black font-bold">
-              Customer ID: <span className="bg-gray-100 px-1 py-0.5 border border-gray-400 rounded">#{pd.customerId?.customerCode || pd.customerId?._id?.slice(-6)}</span>
-            </p>
-            <p className="text-black">{pd.customerId?.address}{pd.customerId?.area ? `, ${pd.customerId?.area}` : ''}</p>
-            <p className="text-black">{pd.customerId?.city}{pd.customerId?.state ? `, ${pd.customerId?.state}` : ''}{pd.customerId?.pin ? ` - ${pd.customerId?.pin}` : ''}</p>
+        <div className="mb-3 grid grid-cols-2 gap-3 border border-black p-2.5 rounded text-[10.5px]">
+          <div className="space-y-0.5">
+            <h3 className="font-bold text-[9px] uppercase tracking-wider text-black border-b border-gray-300 pb-0.5 mb-1">BORROWER DETAILS (ऋणी विवरण)</h3>
+            <p className="font-black text-xs text-black">{pd.customerId?.name}</p>
+            {pd.customerId?.fatherHusbandName && (
+              <p className="text-black">S/o, W/o: <strong>{pd.customerId.fatherHusbandName}</strong></p>
+            )}
+            <p className="font-mono text-black font-bold">Customer ID: #{custCode}</p>
+            <p className="text-black">{pd.customerId?.address}{pd.customerId?.city ? `, ${pd.customerId?.city}` : ''}</p>
             <p className="font-mono font-bold text-black">Mobile: {pd.customerId?.mobile || '-'}</p>
+            {pd.refNo && <p className="font-mono text-black pt-0.5">Reference: <strong>{pd.refNo}</strong></p>}
+            {pd.remarks && <p className="text-black italic">Remarks: <strong>{pd.remarks}</strong></p>}
           </div>
-          <div className="space-y-1 border-l border-gray-300 pl-4">
-            <h3 className="font-bold text-[11px] uppercase tracking-wider text-black border-b border-gray-300 pb-1 mb-2">PLEDGE SPECIFICATIONS</h3>
-            <p className="text-black font-semibold">Loan Amount: <span className="font-black text-sm">₹{formatIndianCurrency(pd.dealAmount)}</span></p>
-            <p className="text-black">Pledge Date: <span className="font-semibold">{new Date(pd.dealDate).toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' })}</span></p>
-            <p className="text-black">Return Period: <span className="font-semibold">{pd.returnPeriodMonths} Months</span></p>
-            <p className="text-black">Interest: <span className="font-semibold">{pd.interestRatePerMonth}% per month (₹{formatIndianCurrency(pd.interestAmountPerMonth)}/mo)</span></p>
-            {pd.refNo && <p className="text-black font-mono font-bold">Deal Ref: <span className="font-semibold">{pd.refNo}</span></p>}
-            {pd.remarks && <p className="text-black font-medium">Remarks: <span className="font-semibold italic">{pd.remarks}</span></p>}
+          <div className="space-y-0.5 border-l border-gray-300 pl-3">
+            <h3 className="font-bold text-[9px] uppercase tracking-wider text-black border-b border-gray-300 pb-0.5 mb-1">PLEDGE &amp; FINANCIALS (ऋण विवरण)</h3>
+            <p className="text-black font-black text-sm">Loan Amount: ₹{formatIndianCurrency(pd.dealAmount)}</p>
+            <p className="text-black">Monthly Interest Rate: <strong>{pd.interestRatePerMonth}% / month</strong></p>
+            <p className="text-black">Monthly Interest: <strong>₹{formatIndianCurrency(pd.interestAmountPerMonth)} / mo</strong></p>
+            <p className="text-black">Return Period: <strong>{pd.returnPeriodMonths || 12} Months</strong></p>
           </div>
         </div>
 
-        {/* Collateral Table */}
-        <table className="w-full text-left border-collapse border border-black text-[11px] font-mono">
+        {/* Collateral Table with Rate */}
+        <div className="font-bold text-[9.5px] uppercase mb-1">Pledged Items (गिरवी रखे आभूषण)</div>
+        <table className="w-full text-left border-collapse border border-black text-[10px] font-mono">
           <thead>
-            <tr className="bg-white border-b-2 border-black font-bold text-xs text-black">
-              <th className="p-2 border-r border-black font-sans text-black">S.No</th>
-              <th className="p-2 border-r border-black font-sans text-black">Metal</th>
-              <th className="p-2 border-r border-black font-sans text-black">Item</th>
-              <th className="p-2 border-r border-black text-right font-sans text-black">Pcs</th>
-              <th className="p-2 border-r border-black text-right text-black">Gross Wt</th>
-              <th className="p-2 border-r border-black text-right text-black">Less Wt</th>
-              <th className="p-2 border-r border-black text-right text-black">Net Wt</th>
-              <th className="p-2 border-r border-black text-right text-black">Purity %</th>
-              <th className="p-2 border-r border-black text-right text-black">Pure Wt</th>
-              <th className="p-2 text-right font-sans text-black">Estimate Value</th>
+            <tr className="bg-gray-100 border-b border-black font-bold text-black">
+              <th className="p-1 border-r border-black text-center font-sans">#</th>
+              <th className="p-1 border-r border-black font-sans">Metal</th>
+              <th className="p-1 border-r border-black font-sans">Item Name</th>
+              <th className="p-1 border-r border-black text-right font-sans">Pcs</th>
+              <th className="p-1 border-r border-black text-right font-sans">Gross Wt</th>
+              <th className="p-1 border-r border-black text-right font-sans">Less Wt</th>
+              <th className="p-1 border-r border-black text-right font-sans">Net Wt</th>
+              <th className="p-1 border-r border-black text-right font-sans">Rate</th>
+              <th className="p-1 text-right font-sans">Est. Value</th>
             </tr>
           </thead>
           <tbody>
-            {pd.items.map((it, i) => (
+            {(pd.items || []).map((it, i) => (
               <tr key={i} className="border-b border-black text-black">
-                <td className="p-2 border-r border-black text-black">{i + 1}</td>
-                <td className="p-2 border-r border-black font-sans text-black">{it.groupId?.groupName || '-'}</td>
-                <td className="p-2 border-r border-black font-sans font-bold text-black">{it.itemName}</td>
-                <td className="p-2 border-r border-black text-right text-black">{it.pcs}</td>
-                <td className="p-2 border-r border-black text-right text-black">{it.grossWeight?.toFixed(3)}g</td>
-                <td className="p-2 border-r border-black text-right text-black">{it.lessWeight?.toFixed(3)}g</td>
-                <td className="p-2 border-r border-black text-right font-bold text-black">{it.netWeight?.toFixed(3)}g</td>
-                <td className="p-2 border-r border-black text-right text-black">{it.purityPercent}%</td>
-                <td className="p-2 border-r border-black text-right text-black">{it.pureWeight?.toFixed(3)}g</td>
-                <td className="p-2 text-right font-bold text-black">₹{formatIndianCurrency(it.estimatedValue)}</td>
+                <td className="p-1 border-r border-black text-center">{i + 1}</td>
+                <td className="p-1 border-r border-black font-sans">{it.metalType || it.groupId?.groupName || '-'}</td>
+                <td className="p-1 border-r border-black font-sans font-bold">{it.itemName}</td>
+                <td className="p-1 border-r border-black text-right">{it.pcs || 1}</td>
+                <td className="p-1 border-r border-black text-right">{Number(it.grossWeight || 0).toFixed(3)}g</td>
+                <td className="p-1 border-r border-black text-right">{Number(it.lessWeight || 0).toFixed(3)}g</td>
+                <td className="p-1 border-r border-black text-right font-bold">{Number(it.netWeight || 0).toFixed(3)}g</td>
+                <td className="p-1 border-r border-black text-right">{it.rate ? `₹${formatIndianCurrency(it.rate)}` : '—'}</td>
+                <td className="p-1 text-right font-bold">₹{formatIndianCurrency(it.estimatedValue)}</td>
               </tr>
             ))}
           </tbody>
+          <tfoot>
+            <tr className="bg-gray-100 font-bold border-t border-black text-black">
+              <td colSpan="3" className="p-1 border-r border-black text-right font-sans uppercase">Total:</td>
+              <td className="p-1 border-r border-black text-right">{totalPcs}</td>
+              <td className="p-1 border-r border-black text-right">{totalGross}g</td>
+              <td className="p-1 border-r border-black"></td>
+              <td className="p-1 border-r border-black text-right">{totalNet}g</td>
+              <td className="p-1 border-r border-black"></td>
+              <td className="p-1 text-right font-bold">₹{formatIndianCurrency(totalEst)}</td>
+            </tr>
+          </tfoot>
         </table>
 
-        {/* Remarks Box if present */}
-        {pd.remarks && (
-          <div className="mt-3 p-2.5 border border-black rounded text-xs text-black bg-gray-50">
-            <span className="font-bold uppercase text-[10px] block text-gray-700">Remarks / Special Notes:</span>
-            <p className="mt-0.5 italic text-black">{pd.remarks}</p>
-          </div>
-        )}
-
         {/* Signatures */}
-        <div className="mt-12 flex justify-between items-end text-xs text-black">
-          <div className="text-center border-t border-black pt-1 w-44">
-            <p className="font-bold text-black">Customer Signature</p>
+        <div className="mt-6 flex justify-between items-end text-[10px] text-black">
+          <div className="text-center border-t border-black pt-1 w-40">
+            <p className="font-bold text-black">Borrower Signature (ऋणी हस्ताक्षर)</p>
           </div>
-          <div className="text-center border-t border-black pt-1 w-44">
-            <p className="font-bold text-black">Authorised Signatory</p>
+          <div className="text-center border-t border-black pt-1 w-40">
+            <p className="font-bold text-black">For {pc?.name || 'Authorised Signatory'}</p>
+          </div>
+        </div>
+
+        {/* Dashed Cut Line + Customer Tear-off Slip */}
+        <div className="my-3 border-t border-dashed border-black relative text-center">
+          <span className="relative -top-2.5 bg-white px-2 text-[9px] font-bold text-black">
+            ✂ Customer Copy — यहाँ से फाड़कर ग्राहक को दें ✂
+          </span>
+        </div>
+        <div className="border-2 border-black p-2.5 bg-[#fcfbf7]">
+          <div className="flex justify-between items-center border-b border-gray-400 pb-1 mb-1.5 text-[10px] font-black uppercase">
+            <span>Customer Deal Details (ग्राहक विवरण)</span>
+            <span className="font-mono">Deal #{pd.dealNo}</span>
+          </div>
+          <div className="grid grid-cols-3 gap-x-4 gap-y-1.5 text-[10px]">
+            <div>
+              <span className="block text-[8px] uppercase font-bold text-gray-600">Name</span>
+              <span className="font-black text-black">{pd.customerId?.name || '-'}</span>
+            </div>
+            <div>
+              <span className="block text-[8px] uppercase font-bold text-gray-600">Customer Code</span>
+              <span className="font-black font-mono text-black">#{custCode}</span>
+            </div>
+            <div>
+              <span className="block text-[8px] uppercase font-bold text-gray-600">Phone No.</span>
+              <span className="font-black font-mono text-black">{pd.customerId?.mobile || '-'}</span>
+            </div>
+            <div>
+              <span className="block text-[8px] uppercase font-bold text-gray-600">Deal Date</span>
+              <span className="font-black font-mono text-black">{fmtDealDate}</span>
+            </div>
+            <div className="col-span-2">
+              <span className="block text-[8px] uppercase font-bold text-gray-600">Deal Amount</span>
+              <span className="font-black font-mono text-sm text-black">₹{formatIndianCurrency(pd.dealAmount)}</span>
+            </div>
           </div>
         </div>
       </div>
@@ -2582,129 +2652,150 @@ const DealMaster = () => {
 
             {/* Modal Content - Scrollable Printable Voucher Sheet */}
             <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-slate-900/60">
-              <div id="deal-receipt-pdf-content" className="bg-white text-black p-6 sm:p-8 rounded-xl shadow-lg border border-gray-300 text-xs font-sans max-w-3xl mx-auto">
-                {/* Header */}
-                <div className="flex justify-between items-start border-b-2 border-black pb-4 mb-4">
-                  <div>
-                    <h1 className="text-2xl font-black uppercase tracking-wider text-black">
-                      {dealPrintModalData.company?.name || companyDetails?.name || 'JEWELLERY MORTGAGE STORE'}
-                    </h1>
-                    <p className="text-xs text-gray-700">
-                      {dealPrintModalData.company?.address || companyDetails?.address || ''}
-                      {(dealPrintModalData.company?.city || companyDetails?.city) ? `, ${dealPrintModalData.company?.city || companyDetails?.city}` : ''}
-                    </p>
-                    <p className="text-xs text-gray-600 mt-0.5">
-                      {(dealPrintModalData.company?.phone || companyDetails?.phone) && `Ph: ${dealPrintModalData.company?.phone || companyDetails?.phone}`}
-                      {(dealPrintModalData.company?.gstin || companyDetails?.gstin) && ` | GSTIN: ${dealPrintModalData.company?.gstin || companyDetails?.gstin}`}
-                    </p>
-                  </div>
-                  <div className="text-right">
-                    <div className="border-2 border-black px-3 py-1 text-center bg-amber-50">
-                      <span className="text-[10px] block font-bold uppercase text-gray-700">DEAL NO</span>
-                      <h2 className="text-lg font-black uppercase text-black font-mono">#{dealPrintModalData.deal?.dealNo}</h2>
-                    </div>
-                    <p className="mt-1 font-semibold text-black">
-                      Date: {dealPrintModalData.deal?.dealDate ? new Date(dealPrintModalData.deal.dealDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '-'}
-                    </p>
+              <div id="deal-receipt-pdf-content" className="bg-white text-black p-4 sm:p-5 rounded-xl shadow-lg border border-gray-300 text-[11px] font-sans max-w-3xl mx-auto">
+                {/* Top Row: Deal Date & Deal No (Right Side — No Company Heading) */}
+                <div className="flex justify-end items-center gap-3 border-b-2 border-black pb-2 mb-3">
+                  <p className="font-bold text-black text-xs">
+                    Deal Date: <span className="font-mono">{dealPrintModalData.deal?.dealDate ? new Date(dealPrintModalData.deal.dealDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '-'}</span>
+                  </p>
+                  <div className="border-2 border-black px-3 py-0.5 text-center bg-[#faf7f0]">
+                    <span className="text-[8px] block font-bold uppercase text-gray-700">DEAL NO</span>
+                    <h2 className="text-base font-black uppercase text-black font-mono leading-tight">#{dealPrintModalData.deal?.dealNo}</h2>
                   </div>
                 </div>
 
                 {/* Borrower & Pledge Grid */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 border border-black p-4 rounded-lg bg-gray-50/70 mb-4 text-xs">
-                  <div className="space-y-1">
-                    <div className="font-bold text-[10px] uppercase tracking-wider text-gray-600 border-b border-gray-300 pb-1 mb-1">BORROWER DETAILS (ऋणी विवरण)</div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border border-black p-3 rounded-lg bg-gray-50/70 mb-3 text-[11px]">
+                  <div className="space-y-0.5">
+                    <div className="font-bold text-[9px] uppercase tracking-wider text-gray-600 border-b border-gray-300 pb-0.5 mb-1">BORROWER DETAILS (ऋणी विवरण)</div>
                     <p className="font-black text-sm text-black">{dealPrintModalData.deal?.customerId?.name || '—'}</p>
                     {dealPrintModalData.deal?.customerId?.fatherHusbandName && (
                       <p className="text-gray-800">S/o, W/o: <strong>{dealPrintModalData.deal.customerId.fatherHusbandName}</strong></p>
                     )}
-                    <p className="text-gray-700 font-mono text-[11px]">
+                    <p className="text-gray-700 font-mono text-[10.5px]">
                       Customer ID: <strong>#{dealPrintModalData.deal?.customerId?.customerCode || (dealPrintModalData.deal?.customerId?._id ? dealPrintModalData.deal.customerId._id.slice(-6) : '')}</strong>
                     </p>
                     <p className="text-gray-700">{dealPrintModalData.deal?.customerId?.address || ''}{dealPrintModalData.deal?.customerId?.city ? `, ${dealPrintModalData.deal.customerId.city}` : ''}</p>
                     <p className="text-gray-900 font-mono font-bold">Mobile: {dealPrintModalData.deal?.customerId?.mobile || '-'}</p>
+                    {dealPrintModalData.deal?.refNo && (
+                      <p className="text-black font-mono pt-0.5">Reference: <strong>{dealPrintModalData.deal.refNo}</strong></p>
+                    )}
+                    {dealPrintModalData.deal?.remarks && (
+                      <p className="text-black italic">Remarks: <strong>{dealPrintModalData.deal.remarks}</strong></p>
+                    )}
                   </div>
 
-                  <div className="space-y-1 sm:border-l sm:border-gray-300 sm:pl-4">
-                    <div className="font-bold text-[10px] uppercase tracking-wider text-gray-600 border-b border-gray-300 pb-1 mb-1">PLEDGE &amp; FINANCIALS (ऋण विवरण)</div>
-                    <p className="text-amber-900 font-black text-base">Loan Amount: ₹{formatIndianCurrency(dealPrintModalData.deal?.dealAmount)}</p>
+                  <div className="space-y-0.5 sm:border-l sm:border-gray-300 sm:pl-3">
+                    <div className="font-bold text-[9px] uppercase tracking-wider text-gray-600 border-b border-gray-300 pb-0.5 mb-1">PLEDGE &amp; FINANCIALS (ऋण विवरण)</div>
+                    <p className="text-black font-black text-sm">Loan Amount: ₹{formatIndianCurrency(dealPrintModalData.deal?.dealAmount)}</p>
                     <p className="text-gray-800">Monthly Interest Rate: <strong>{dealPrintModalData.deal?.interestRatePerMonth}% / month</strong></p>
                     <p className="text-gray-800">Monthly Interest: <strong>₹{formatIndianCurrency(dealPrintModalData.deal?.interestAmountPerMonth)} / mo</strong></p>
                     <p className="text-gray-800">Return Period: <strong>{dealPrintModalData.deal?.returnPeriodMonths || 12} Months</strong></p>
-                    {dealPrintModalData.deal?.refNo && (
-                      <p className="text-gray-800 font-mono">Reference: <strong>{dealPrintModalData.deal.refNo}</strong></p>
-                    )}
-                    {dealPrintModalData.deal?.remarks && (
-                      <p className="text-gray-700 italic">Remarks: {dealPrintModalData.deal.remarks}</p>
-                    )}
                   </div>
                 </div>
 
-                {/* Collateral Table */}
-                <div className="mb-4">
-                  <div className="font-bold text-[10px] uppercase tracking-wider text-gray-700 mb-1.5">PLEDGED ITEMS (गिरवी रखे आभूषण)</div>
-                  <table className="w-full text-left border-collapse border border-black text-[10px] font-mono">
-                    <thead>
-                      <tr className="bg-gray-100 border-b border-black text-black font-bold">
-                        <th className="p-1.5 border-r border-black text-center w-[5%] font-sans">#</th>
-                        <th className="p-1.5 border-r border-black w-[12%] font-sans">Metal</th>
-                        <th className="p-1.5 border-r border-black w-[28%] font-sans">Item Name</th>
-                        <th className="p-1.5 border-r border-black text-right w-[8%] font-sans">Pcs</th>
-                        <th className="p-1.5 border-r border-black text-right w-[12%] font-sans">Gross Wt</th>
-                        <th className="p-1.5 border-r border-black text-right w-[12%] font-sans">Less Wt</th>
-                        <th className="p-1.5 border-r border-black text-right w-[12%] font-sans">Net Wt</th>
-                        <th className="p-1.5 text-right w-[15%] font-sans">Est. Value</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {(dealPrintModalData.deal?.items || []).map((it, idx) => (
-                        <tr key={idx} className="border-b border-gray-300">
-                          <td className="p-1.5 border-r border-black text-center">{idx + 1}</td>
-                          <td className="p-1.5 border-r border-black">{it.metalType || ''}</td>
-                          <td className="p-1.5 border-r border-black font-sans font-semibold">{it.itemName || ''}</td>
-                          <td className="p-1.5 border-r border-black text-right">{it.pcs || 1}</td>
-                          <td className="p-1.5 border-r border-black text-right">{(it.grossWeight || 0).toFixed(3)}g</td>
-                          <td className="p-1.5 border-r border-black text-right">{(it.lessWeight || 0).toFixed(3)}g</td>
-                          <td className="p-1.5 border-r border-black text-right font-bold">{(it.netWeight || 0).toFixed(3)}g</td>
-                          <td className="p-1.5 text-right font-bold">₹{formatIndianCurrency(it.estimatedValue || 0)}</td>
+                {/* Collateral Table (with Rate column) */}
+                <div className="mb-2">
+                  <div className="font-bold text-[9.5px] uppercase tracking-wider text-gray-700 mb-1">PLEDGED ITEMS (गिरवी रखे आभूषण)</div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse border border-black text-[10px] font-mono">
+                      <thead>
+                        <tr className="bg-gray-100 border-b border-black text-black font-bold">
+                          <th className="p-1 border-r border-black text-center w-[4%] font-sans">#</th>
+                          <th className="p-1 border-r border-black w-[11%] font-sans">Metal</th>
+                          <th className="p-1 border-r border-black w-[24%] font-sans">Item Name</th>
+                          <th className="p-1 border-r border-black text-right w-[6%] font-sans">Pcs</th>
+                          <th className="p-1 border-r border-black text-right w-[10%] font-sans">Gross Wt</th>
+                          <th className="p-1 border-r border-black text-right w-[10%] font-sans">Less Wt</th>
+                          <th className="p-1 border-r border-black text-right w-[10%] font-sans">Net Wt</th>
+                          <th className="p-1 border-r border-black text-right w-[11%] font-sans">Rate</th>
+                          <th className="p-1 text-right w-[14%] font-sans">Est. Value</th>
                         </tr>
-                      ))}
-                    </tbody>
-                    <tfoot>
-                      <tr className="bg-gray-100 font-bold border-t border-black text-black">
-                        <td colSpan="3" className="p-1.5 border-r border-black text-right font-sans uppercase">Total:</td>
-                        <td className="p-1.5 border-r border-black text-right">
-                          {(dealPrintModalData.deal?.items || []).reduce((s, i) => s + Number(i.pcs || 0), 0)}
-                        </td>
-                        <td className="p-1.5 border-r border-black text-right">
-                          {(dealPrintModalData.deal?.items || []).reduce((s, i) => s + Number(i.grossWeight || 0), 0).toFixed(3)}g
-                        </td>
-                        <td className="p-1.5 border-r border-black text-right"></td>
-                        <td className="p-1.5 border-r border-black text-right">
-                          {(dealPrintModalData.deal?.items || []).reduce((s, i) => s + Number(i.netWeight || 0), 0).toFixed(3)}g
-                        </td>
-                        <td className="p-1.5 text-right font-bold text-amber-900">
-                          ₹{formatIndianCurrency((dealPrintModalData.deal?.items || []).reduce((s, i) => s + Number(i.estimatedValue || 0), 0))}
-                        </td>
-                      </tr>
-                    </tfoot>
-                  </table>
-                </div>
-
-                {/* Terms and Conditions */}
-                {dealPrintModalData.terms && (
-                  <div className="border border-gray-300 p-2.5 rounded bg-gray-50 text-[9px] text-gray-700 leading-relaxed mb-6">
-                    <strong className="block text-gray-900 uppercase font-bold mb-1">Terms &amp; Conditions (नियम व शर्तें):</strong>
-                    {dealPrintModalData.terms}
+                      </thead>
+                      <tbody>
+                        {(dealPrintModalData.deal?.items || []).map((it, idx) => (
+                          <tr key={idx} className="border-b border-gray-300">
+                            <td className="p-1 border-r border-black text-center">{idx + 1}</td>
+                            <td className="p-1 border-r border-black font-sans">{it.metalType || it.groupId?.groupName || '-'}</td>
+                            <td className="p-1 border-r border-black font-sans font-semibold">{it.itemName || ''}</td>
+                            <td className="p-1 border-r border-black text-right">{it.pcs || 1}</td>
+                            <td className="p-1 border-r border-black text-right">{Number(it.grossWeight || 0).toFixed(3)}g</td>
+                            <td className="p-1 border-r border-black text-right">{Number(it.lessWeight || 0).toFixed(3)}g</td>
+                            <td className="p-1 border-r border-black text-right font-bold">{Number(it.netWeight || 0).toFixed(3)}g</td>
+                            <td className="p-1 border-r border-black text-right">{it.rate ? `₹${formatIndianCurrency(it.rate)}` : '—'}</td>
+                            <td className="p-1 text-right font-bold">₹{formatIndianCurrency(it.estimatedValue || 0)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot>
+                        <tr className="bg-gray-100 font-bold border-t border-black text-black">
+                          <td colSpan="3" className="p-1 border-r border-black text-right font-sans uppercase">Total:</td>
+                          <td className="p-1 border-r border-black text-right">
+                            {(dealPrintModalData.deal?.items || []).reduce((s, i) => s + Number(i.pcs || 0), 0)}
+                          </td>
+                          <td className="p-1 border-r border-black text-right">
+                            {(dealPrintModalData.deal?.items || []).reduce((s, i) => s + Number(i.grossWeight || 0), 0).toFixed(3)}g
+                          </td>
+                          <td className="p-1 border-r border-black text-right"></td>
+                          <td className="p-1 border-r border-black text-right">
+                            {(dealPrintModalData.deal?.items || []).reduce((s, i) => s + Number(i.netWeight || 0), 0).toFixed(3)}g
+                          </td>
+                          <td className="p-1 border-r border-black"></td>
+                          <td className="p-1 text-right font-bold text-black">
+                            ₹{formatIndianCurrency((dealPrintModalData.deal?.items || []).reduce((s, i) => s + Number(i.estimatedValue || 0), 0))}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    </table>
                   </div>
-                )}
+                </div>
 
                 {/* Signatures */}
-                <div className="flex justify-between items-center pt-8 mt-6">
-                  <div className="w-[40%] text-center border-t border-black pt-2 font-semibold text-xs">
+                <div className="flex justify-between items-center pt-5 mt-3">
+                  <div className="w-[38%] text-center border-t border-black pt-1 font-semibold text-[10px]">
                     Borrower Signature (ऋणी हस्ताक्षर)
                   </div>
-                  <div className="w-[40%] text-center border-t border-black pt-2 font-semibold text-xs">
+                  <div className="w-[38%] text-center border-t border-black pt-1 font-semibold text-[10px]">
                     For {dealPrintModalData.company?.name || companyDetails?.name || 'Authorized Signatory'}
+                  </div>
+                </div>
+
+                {/* Dashed Tear-Off Line & Customer Copy Slip */}
+                <div className="mt-4 mb-2 border-t border-dashed border-black relative text-center">
+                  <span className="relative -top-2.5 bg-white px-2 text-[9px] font-bold text-black">
+                    ✂ Customer Copy — यहाँ से फाड़कर ग्राहक को दें ✂
+                  </span>
+                </div>
+                <div className="border-2 border-black p-2.5 rounded bg-[#fcfbf7]">
+                  <div className="flex justify-between items-center border-b border-gray-400 pb-1 mb-1.5 text-[10px] font-black uppercase text-black">
+                    <span>Customer Deal Details (ग्राहक विवरण)</span>
+                    <span className="font-mono">Deal #{dealPrintModalData.deal?.dealNo}</span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-1.5 text-[10.5px]">
+                    <div>
+                      <span className="block text-[8px] uppercase font-bold text-gray-600">Name</span>
+                      <span className="font-black text-black">{dealPrintModalData.deal?.customerId?.name || '-'}</span>
+                    </div>
+                    <div>
+                      <span className="block text-[8px] uppercase font-bold text-gray-600">Customer Code</span>
+                      <span className="font-black font-mono text-black">
+                        #{dealPrintModalData.deal?.customerId?.customerCode || (dealPrintModalData.deal?.customerId?._id ? dealPrintModalData.deal.customerId._id.slice(-6) : '-')}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="block text-[8px] uppercase font-bold text-gray-600">Phone No.</span>
+                      <span className="font-black font-mono text-black">{dealPrintModalData.deal?.customerId?.mobile || '-'}</span>
+                    </div>
+                    <div>
+                      <span className="block text-[8px] uppercase font-bold text-gray-600">Deal Date</span>
+                      <span className="font-black font-mono text-black">
+                        {dealPrintModalData.deal?.dealDate ? new Date(dealPrintModalData.deal.dealDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '-'}
+                      </span>
+                    </div>
+                    <div className="sm:col-span-2">
+                      <span className="block text-[8px] uppercase font-bold text-gray-600">Deal Amount</span>
+                      <span className="font-black font-mono text-sm text-black">₹{formatIndianCurrency(dealPrintModalData.deal?.dealAmount)}</span>
+                    </div>
                   </div>
                 </div>
               </div>
