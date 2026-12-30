@@ -5,6 +5,8 @@ import { toHindiText } from "../utils/hindiTranslit";
 import MobilePrintSheet from "../components/MobilePrintSheet";
 import {
   isAndroidWebView,
+  isNativePrintBridgeAvailable,
+  nativePrintHtml,
   generatePdfFromElement,
   savePrintSnapshot,
   triggerServerPdfDownload,
@@ -450,6 +452,10 @@ const DayReport = () => {
     }
     const html = reportFormat === "classic" ? buildClassicPrintHtml() : buildRokadPrintHtml(chosenLang);
     const title = `${reportFormat === "classic" ? modeTitle : (ROKAD_LABELS[chosenLang] || ROKAD_LABELS.hi).reportTitle} (${fromToDates.from} to ${fromToDates.to})`;
+
+    if (isNativePrintBridgeAvailable()) {
+      if (nativePrintHtml(html, title)) return;
+    }
 
     if (isAndroidWebView()) {
       // Never trap WebView users with window.open! Generate real PDF + show MobilePrintSheet.

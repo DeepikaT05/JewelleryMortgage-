@@ -8,7 +8,9 @@ import { formatIndianCurrency } from '../utils/format';
 import { getMinAllowedDateForCurrentUser } from '../utils/dateGuard';
 import {
   isAndroidWebView,
-  generatePdfFromElement,
+  isNativePrintBridgeAvailable,
+  nativePrintHtml,
+  generatePdfFromHtmlString,
   savePrintSnapshot,
   triggerServerPdfDownload
 } from '../utils/printHelper';
@@ -453,16 +455,21 @@ const Transaction = () => {
     }
   };
 
-  const handleDownloadTxPdf = async () => {
+  const buildTxReceiptHtml = (profile) => {
     const el = document.getElementById('tx-receipt-pdf-content');
-    if (!el || !printProfile) return;
+    const rcptNo = profile?.transaction?.transactionNo || 'receipt';
+    return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Receipt #${rcptNo}</title><style>*{box-sizing:border-box;}body{font-family:Arial,sans-serif;padding:16px;color:#000;background:#fff;font-size:12px;}@media print{.no-print{display:none!important;}}</style></head><body>${el ? el.outerHTML : ''}</body></html>`;
+  };
+
+  const handleDownloadTxPdf = async () => {
+    if (!printProfile) return;
     const rcptNo = printProfile.transaction?.transactionNo || 'receipt';
     const filename = `Girvi_Receipt_${rcptNo}.pdf`;
     const title = `Receipt #${rcptNo}`;
+    const html = buildTxReceiptHtml(printProfile);
     setTxPdfBusy(true);
     try {
-      const { base64, worker } = await generatePdfFromElement(el, { filename, margin: [6, 6, 6, 6] });
-      const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>body{font-family:Arial,sans-serif;padding:16px;color:#000;}@media print{.no-print{display:none!important;}}</style></head><body>${el.outerHTML}</body></html>`;
+      const { base64, worker } = await generatePdfFromHtmlString(html, { filename, margin: [6, 6, 6, 6] });
       if (isAndroidWebView()) {
         const snap = await savePrintSnapshot({ html, pdfBase64: base64, filename, title });
         if (snap.pdfUrl) triggerServerPdfDownload(snap.pdfUrl);
@@ -633,7 +640,17 @@ const Transaction = () => {
             </button>
             <button
               type="button"
-              onClick={() => (isAndroidWebView() ? handleDownloadTxPdf() : window.print())}
+              onClick={() => {
+                if (isNativePrintBridgeAvailable()) {
+                  const html = buildTxReceiptHtml(printProfile);
+                  if (nativePrintHtml(html, `Receipt #${pt.transactionNo}`)) return;
+                }
+                if (isAndroidWebView()) {
+                  handleDownloadTxPdf();
+                } else {
+                  window.print();
+                }
+              }}
               className="px-3.5 py-1.5 bg-[#8c5a2b] hover:bg-[#744920] text-white border border-[#f5e6c8]/40 rounded-lg text-xs font-black flex items-center gap-1.5 cursor-pointer"
             >
               <Printer className="h-4 w-4" />
@@ -655,7 +672,7 @@ const Transaction = () => {
           </div>
           <div className="my-6 space-y-2 text-sm leading-relaxed font-sans">
             <p>Received with thanks from <span className="font-bold uppercase">{pt.customerId?.name}</span></p>
-            <p>Against Gold Loan Deal Reference <span className="font-bold">#{pt.dealId?.dealNo}</span></p>
+            <p>Against Gold Loan Deal Reference <span className="font-bold">#{pt.dealId?.dealNo}</span>{pt.dealId?.pageNo ? <span className="ml-2 font-mono font-bold border border-black px-1.5 py-0.5 text-xs">Pg. {pt.dealId.pageNo}</span> : null}</p>
             {(() => {
               const items = pt.dealId?.items || [];
               if (!items.length) return null;
@@ -823,6 +840,12 @@ const Transaction = () => {
               </span>
               <span className="text-slate-400 font-bold">|</span>
               <span className="text-black font-bold">Deal: <strong className="text-black font-mono font-extrabold">#{activeDealInfo?.dealNo || '—'}</strong></span>
+              {activeDealInfo?.pageNo && (
+                <>
+                  <span className="text-slate-400 font-bold">|</span>
+                  <span className="text-black font-mono font-extrabold bg-white border border-black/40 px-1.5 py-0.5 rounded text-[11px]">Pg. {activeDealInfo.pageNo}</span>
+                </>
+              )}
               {activeItemNamesSummary && (
                 <>
                   <span className="text-slate-400 font-bold">|</span>
@@ -1025,21 +1048,29 @@ const Transaction = () => {
             {/* Deal No */}
             <div className="flex items-center space-x-2">
               <label className="w-28 shrink-0 text-slate-400 font-semibold text-[11px] text-left">Deal No. *:</label>
-              <select
-                value={form.dealId}
-                onChange={(e) => handleDealChange(e.target.value)}
-                className="flex-1 max-w-[210px] py-0.5 px-2 h-7 bg-slate-900 border border-slate-800 rounded-md text-xs text-slate-200 focus:outline-none"
-              >
-                <option value="">Select active deal...</option>
-                {dealsToRender.map(d => {
-                  const itmSummary = (d.items || []).map(i => i.itemName).filter(Boolean).join(', ');
-                  return (
-                    <option key={d._id} value={d._id}>
-                      Deal #{d.dealNo} {itmSummary ? `- ${itmSummary} ` : ''}(₹{formatIndianCurrency(d.dealAmount)})
-                    </option>
-                  );
-                })}
-              </select>
+              <div className="flex-1 max-w-[210px] flex items-center gap-1.5">
+                <select
+                  value={form.dealId}
+                  onChange={(e) => handleDealChange(e.target.value)}
+                  className="flex-1 min-w-0 py-0.5 px-2 h-7 bg-slate-900 border border-slate-800 rounded-md text-xs text-slate-200 focus:outline-none"
+                >
+                  <option value="">Select active deal...</option>
+                  {dealsToRender.map(d => {
+                    const itmSummary = (d.items || []).map(i => i.itemName).filter(Boolean).join(', ');
+                    const pgTag = d.pageNo ? ` [Pg. ${d.pageNo}]` : '';
+                    return (
+                      <option key={d._id} value={d._id}>
+                        Deal #{d.dealNo}{pgTag} {itmSummary ? `- ${itmSummary} ` : ''}(₹{formatIndianCurrency(d.dealAmount)})
+                      </option>
+                    );
+                  })}
+                </select>
+                {activeDealInfo?.pageNo && (
+                  <span className="shrink-0 px-2 h-7 flex items-center bg-[#f5ede0] border border-[#1a1208] rounded-md text-[11px] font-mono font-black text-[#1a1208]" title="Deal Page No.">
+                    Pg. {activeDealInfo.pageNo}
+                  </span>
+                )}
+              </div>
             </div>
 
             {/* Pledged Items (Gahne / Jewellery) */}
@@ -1756,7 +1787,14 @@ const Transaction = () => {
                             {tx.customerId?.mobile || '—'}
                           </td>
                           <td className="py-2.5 px-3 font-mono text-sky-400">
-                            <div>#{tx.dealId?.dealNo || '—'}</div>
+                            <div>
+                              #{tx.dealId?.dealNo || '—'}
+                              {tx.dealId?.pageNo && (
+                                <span className="ml-1 px-1 py-0.2 bg-[#f5ede0] border border-[#bfae9a] rounded text-[9px] font-mono font-black text-[#1a1208]">
+                                  Pg.{tx.dealId.pageNo}
+                                </span>
+                              )}
+                            </div>
                             {(() => {
                               const itms = (tx.dealId?.items || []).map(i => i.itemName).filter(Boolean).join(', ');
                               return itms ? (

@@ -18,6 +18,95 @@ export const isMobileDevice = () => {
   return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
 };
 
+/**
+ * True only when running inside the v1.0.3+ Android APK that exposes the native expo-print bridge.
+ */
+export const isNativePrintBridgeAvailable = () => {
+  return (
+    typeof window !== 'undefined' &&
+    Boolean(window.GIRVI_NATIVE_PRINT) &&
+    Boolean(window.ReactNativeWebView && typeof window.ReactNativeWebView.postMessage === 'function')
+  );
+};
+
+/**
+ * Send standalone HTML straight to the native Android PrintManager (expo-print).
+ */
+export const nativePrintHtml = (html, title = 'Print Document') => {
+  if (!isNativePrintBridgeAvailable()) return false;
+  try {
+    window.ReactNativeWebView.postMessage(JSON.stringify({
+      action: 'PRINT_HTML',
+      title,
+      html
+    }));
+    return true;
+  } catch (e) {
+    return false;
+  }
+};
+
+/**
+ * Generate a real PDF Blob + base64 directly from a standalone HTML string rendered at a
+ * fixed desktop/A4 width (794px). Guarantees mobile PDF and desktop print look IDENTICAL.
+ */
+export const generatePdfFromHtmlString = async (rawHtml, { filename = 'document.pdf', margin = [4, 4, 4, 4], orientation = 'portrait' } = {}) => {
+  const html2pdf = await loadHtml2Pdf();
+  const cleanName = filename.toLowerCase().endsWith('.pdf') ? filename : `${filename}.pdf`;
+
+  const host = document.createElement('div');
+  host.style.position = 'fixed';
+  host.style.left = '-10000px';
+  host.style.top = '0';
+  host.style.width = '794px';
+  host.style.background = '#ffffff';
+  host.style.zIndex = '-1';
+  host.style.pointerEvents = 'none';
+
+  // Extract styles and body from standalone HTML
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(rawHtml, 'text/html');
+  const styleNodes = doc.querySelectorAll('style');
+  const wrapper = document.createElement('div');
+  wrapper.className = 'gv-fixed-pdf-root';
+  wrapper.style.width = '794px';
+  wrapper.style.background = '#ffffff';
+  wrapper.style.color = '#000000';
+  styleNodes.forEach((s) => {
+    // Scope body padding lightly and keep all rules intact
+    const cloned = document.createElement('style');
+    cloned.textContent = (s.textContent || '').replace(/\bbody\s*\{/g, '.gv-fixed-pdf-root {');
+    wrapper.appendChild(cloned);
+  });
+  wrapper.innerHTML += doc.body ? doc.body.innerHTML : rawHtml;
+  host.appendChild(wrapper);
+  document.body.appendChild(host);
+
+  try {
+    const opt = {
+      margin,
+      filename: cleanName,
+      image: { type: 'jpeg', quality: 0.96 },
+      html2canvas: {
+        scale: 2,
+        useCORS: true,
+        scrollY: 0,
+        windowWidth: 794,
+        width: 794,
+        backgroundColor: '#ffffff'
+      },
+      jsPDF: { unit: 'mm', format: 'a4', orientation }
+    };
+
+    const worker = html2pdf().set(opt).from(wrapper);
+    const dataUri = await worker.outputPdf('datauristring');
+    const base64 = dataUri.split(',')[1] || '';
+    return { filename: cleanName, dataUri, base64, opt, worker };
+  } finally {
+    if (host.parentNode) host.parentNode.removeChild(host);
+  }
+};
+
 export const loadHtml2Pdf = () => {
   return new Promise((resolve, reject) => {
     if (typeof window === 'undefined') return reject(new Error('No window'));

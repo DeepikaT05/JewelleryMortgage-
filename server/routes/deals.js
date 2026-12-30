@@ -204,6 +204,7 @@ router.post('/', authMiddleware, async (req, res) => {
     customerId,
     dealDate,
     refNo,
+    pageNo,
     items,
     dealAmount,
     paidPercent,
@@ -304,6 +305,7 @@ router.post('/', authMiddleware, async (req, res) => {
 
     const newDeal = new Deal({
       dealNo,
+      pageNo: typeof pageNo === 'string' ? pageNo.trim() : (pageNo !== undefined && pageNo !== null ? String(pageNo).trim() : ''),
       dealDate,
       refNo: cleanRefNo || refNo,
       customerId,

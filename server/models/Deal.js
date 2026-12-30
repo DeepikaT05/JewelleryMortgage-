@@ -26,6 +26,7 @@ const GroupTotalSchema = new mongoose.Schema({
 
 const DealSchema = new mongoose.Schema({
   dealNo: { type: String, unique: true },
+  pageNo: { type: String, default: '', trim: true },
   dealDate: { type: Date, default: Date.now },
   refNo: String,
   customerId: { type: mongoose.Schema.Types.ObjectId, ref: 'Customer', required: true },

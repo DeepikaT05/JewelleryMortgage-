@@ -8,7 +8,9 @@ import { formatIndianCurrency } from '../utils/format';
 import { getMinAllowedDateForCurrentUser } from '../utils/dateGuard';
 import {
   isAndroidWebView,
-  generatePdfFromElement,
+  isNativePrintBridgeAvailable,
+  nativePrintHtml,
+  generatePdfFromHtmlString,
   savePrintSnapshot,
   triggerServerPdfDownload,
   openPrintHtmlWindow
@@ -108,6 +110,7 @@ const DealMaster = () => {
   const [form, setForm] = useState({
     _id: '',
     dealNo: 'Auto',
+    pageNo: '',
     dealDate: new Date().toISOString().split('T')[0],
     refNo: '',
     customerId: '',
@@ -397,6 +400,7 @@ const DealMaster = () => {
 
       setForm({
         ...d,
+        pageNo: d.pageNo || '',
         dealDate: d.dealDate ? d.dealDate.split('T')[0] : '',
         chequeDate: d.chequeDate ? d.chequeDate.split('T')[0] : '',
         stopDate: d.stopDate ? d.stopDate.split('T')[0] : '',
@@ -723,7 +727,7 @@ const DealMaster = () => {
 
     const defaultGroup = groups[0]?._id || '';
     setForm({
-      _id: '', dealNo: nextDealNo, dealDate: new Date().toISOString().split('T')[0], refNo: autoRef,
+      _id: '', dealNo: nextDealNo, pageNo: '', dealDate: new Date().toISOString().split('T')[0], refNo: autoRef,
       customerId: '',
       items: [{
         groupId: defaultGroup, itemName: '', pcs: 1, remarks: '', grossWeight: '', lessWeight: '',
@@ -958,6 +962,12 @@ const DealMaster = () => {
     await handleAddNewDeal();
   };
 
+  const getCustomerIdLabel = (cust) => {
+    const raw = (cust?.idProofName || '').trim();
+    if (!raw || /aadha|adhar/i.test(raw)) return 'Aadhaar No.';
+    return raw;
+  };
+
   const buildDealVoucherHtml = (printData) => {
     const pd = printData.deal;
     const pc = printData.company || companyDetails;
@@ -965,6 +975,8 @@ const DealMaster = () => {
       ? new Date(pd.dealDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
       : '-';
     const custCode = pd.customerId?.customerCode || (pd.customerId?._id ? pd.customerId._id.slice(-6) : '-');
+    const idLabel = getCustomerIdLabel(pd.customerId);
+    const idNumber = pd.customerId?.idProofNumber ? String(pd.customerId.idProofNumber).trim() : '';
 
     const itemsRowsHtml = (pd.items || []).map((it, idx) => `
       <tr>
@@ -1027,9 +1039,7 @@ const DealMaster = () => {
         <body>
           <div class="half-page">
             <div class="top-row">
-              <div style="text-align:right;font-size:10px;font-weight:700;">
-                Deal Date: <span style="font-family:monospace;">${fmtDealDate}</span>
-              </div>
+              ${pd.pageNo ? `<div style="border:1.5px solid #000;padding:2px 8px;font-family:monospace;font-size:10px;font-weight:900;background:#fff;">Pg. ${pd.pageNo}</div>` : ''}
               <div class="deal-tag">
                 <span style="font-size:7.5px;font-weight:bold;display:block;letter-spacing:0.5px;">DEAL NO</span>
                 <span class="deal-no">#${pd.dealNo}</span>
@@ -1042,13 +1052,16 @@ const DealMaster = () => {
                 <p style="font-size:11.5px;font-weight:800;">${pd.customerId?.name || ''}</p>
                 ${pd.customerId?.fatherHusbandName ? `<p>S/o, W/o: <strong>${pd.customerId.fatherHusbandName}</strong></p>` : ''}
                 <p>Customer ID: <strong>#${custCode}</strong></p>
+                ${idNumber ? `<p style="font-family:monospace;">${idLabel}: <strong>${idNumber}</strong></p>` : ''}
                 <p>Address: ${pd.customerId?.address || ''}${pd.customerId?.city ? ', ' + pd.customerId.city : ''}</p>
                 <p>Mobile: <strong>${pd.customerId?.mobile || '-'}</strong></p>
                 ${pd.refNo ? `<p style="margin-top:3px;font-family:monospace;">Reference: <strong>${pd.refNo}</strong></p>` : ''}
                 ${pd.remarks ? `<p>Remarks: <em><strong>${pd.remarks}</strong></em></p>` : ''}
+                ${pd.pageNo ? `<p style="font-family:monospace;">Pg.: <strong>${pd.pageNo}</strong></p>` : ''}
               </div>
               <div class="info-col-right">
                 <div class="section-title">Pledge &amp; Financials (ऋण विवरण)</div>
+                <p style="font-size:10.5px;font-weight:800;">Deal Date: <span style="font-family:monospace;">${fmtDealDate}</span></p>
                 <p style="font-size:12px;font-weight:900;color:#1a1208;">Loan Amount: ₹${formatIndianCurrency(pd.dealAmount)}</p>
                 <p>Monthly Interest Rate: <strong>${pd.interestRatePerMonth}% / month</strong></p>
                 <p>Monthly Interest: <strong>₹${formatIndianCurrency(pd.interestAmountPerMonth)} / mo</strong></p>
@@ -1097,7 +1110,7 @@ const DealMaster = () => {
             <div class="cust-slip">
               <div class="cust-slip-hdr">
                 <span>Customer Deal Details (ग्राहक विवरण)</span>
-                <span style="font-family:monospace;">Deal #${pd.dealNo}</span>
+                <span style="font-family:monospace;">Deal #${pd.dealNo}${pd.pageNo ? ' | Pg. ' + pd.pageNo : ''}</span>
               </div>
               <div class="cust-slip-grid">
                 <div>
@@ -1134,17 +1147,14 @@ const DealMaster = () => {
     const filename = `Girvi_Deal_${dealNo}${safeCust ? '_' + safeCust : ''}.pdf`;
     const title = `Girvi Deal #${dealNo}`;
     const html = buildDealVoucherHtml(printData);
-    const el = document.getElementById('deal-receipt-pdf-content');
 
     setDealPdfBusy(true);
     try {
-      let pdfBase64 = null;
-      let worker = null;
-      if (el) {
-        const res = await generatePdfFromElement(el, { filename, margin: [6, 6, 6, 6] });
-        pdfBase64 = res.base64;
-        worker = res.worker;
-      }
+      // Always generate PDF from the EXACT fixed-width (794px) standalone HTML so
+      // phone PDF, desktop PDF, phone print, and desktop print match 100%.
+      const res = await generatePdfFromHtmlString(html, { filename, margin: [4, 4, 4, 4] });
+      const pdfBase64 = res.base64;
+      const worker = res.worker;
 
       if (isAndroidWebView()) {
         const snap = await savePrintSnapshot({ html, pdfBase64, filename, title });
@@ -1197,12 +1207,20 @@ const DealMaster = () => {
 
   const handlePrintDealVoucher = (printData) => {
     if (!printData) return;
+    const html = buildDealVoucherHtml(printData);
+    const title = `Girvi Deal #${printData.deal?.dealNo || ''}`;
+
+    // New v1.0.3+ Android APK: open REAL native Android Print / Wi-Fi Printer Dialog directly!
+    if (isNativePrintBridgeAvailable()) {
+      const sent = nativePrintHtml(html, title);
+      if (sent) return;
+    }
+
     if (isAndroidWebView()) {
       prepareDealPdfSnapshot(printData, true);
       return;
     }
-    const html = buildDealVoucherHtml(printData);
-    const opened = openPrintHtmlWindow(html, `Girvi Deal #${printData.deal?.dealNo || ''}`, true);
+    const opened = openPrintHtmlWindow(html, title, true);
     if (!opened) {
       window.print();
     }
@@ -1317,11 +1335,13 @@ const DealMaster = () => {
 
     return (
       <div className="print-area p-4 text-black bg-white min-h-screen text-[11px] max-w-3xl mx-auto">
-        {/* Top Row: Deal Date & Deal No (Right Side, No Company Heading) */}
-        <div className="flex justify-end items-center gap-3 border-b-2 border-black pb-2 mb-3">
-          <div className="text-right font-bold text-black">
-            Deal Date: <span className="font-mono">{fmtDealDate}</span>
-          </div>
+        {/* Top Row: Deal No (Right Side, No Company Heading) */}
+        <div className="flex justify-end items-center gap-2 border-b-2 border-black pb-2 mb-3">
+          {pd.pageNo && (
+            <div className="border-2 border-black px-2 py-0.5 font-mono text-xs font-black text-black">
+              Pg. {pd.pageNo}
+            </div>
+          )}
           <div className="border-2 border-black px-3 py-0.5 text-center min-w-[96px]">
             <span className="text-[8px] block font-bold uppercase text-black">DEAL NO</span>
             <h2 className="text-sm font-black uppercase font-mono text-black">#{pd.dealNo}</h2>
@@ -1337,13 +1357,18 @@ const DealMaster = () => {
               <p className="text-black">S/o, W/o: <strong>{pd.customerId.fatherHusbandName}</strong></p>
             )}
             <p className="font-mono text-black font-bold">Customer ID: #{custCode}</p>
+            {pd.customerId?.idProofNumber && (
+              <p className="font-mono text-black">{getCustomerIdLabel(pd.customerId)}: <strong>{pd.customerId.idProofNumber}</strong></p>
+            )}
             <p className="text-black">{pd.customerId?.address}{pd.customerId?.city ? `, ${pd.customerId?.city}` : ''}</p>
             <p className="font-mono font-bold text-black">Mobile: {pd.customerId?.mobile || '-'}</p>
             {pd.refNo && <p className="font-mono text-black pt-0.5">Reference: <strong>{pd.refNo}</strong></p>}
             {pd.remarks && <p className="text-black italic">Remarks: <strong>{pd.remarks}</strong></p>}
+            {pd.pageNo && <p className="font-mono text-black">Pg.: <strong>{pd.pageNo}</strong></p>}
           </div>
           <div className="space-y-0.5 border-l border-gray-300 pl-3">
             <h3 className="font-bold text-[9px] uppercase tracking-wider text-black border-b border-gray-300 pb-0.5 mb-1">PLEDGE &amp; FINANCIALS (ऋण विवरण)</h3>
+            <p className="text-black font-bold">Deal Date: <span className="font-mono">{fmtDealDate}</span></p>
             <p className="text-black font-black text-sm">Loan Amount: ₹{formatIndianCurrency(pd.dealAmount)}</p>
             <p className="text-black">Monthly Interest Rate: <strong>{pd.interestRatePerMonth}% / month</strong></p>
             <p className="text-black">Monthly Interest: <strong>₹{formatIndianCurrency(pd.interestAmountPerMonth)} / mo</strong></p>
@@ -1414,7 +1439,7 @@ const DealMaster = () => {
         <div className="border-2 border-black p-2.5 bg-[#fcfbf7]">
           <div className="flex justify-between items-center border-b border-gray-400 pb-1 mb-1.5 text-[10px] font-black uppercase">
             <span>Customer Deal Details (ग्राहक विवरण)</span>
-            <span className="font-mono">Deal #{pd.dealNo}</span>
+            <span className="font-mono">Deal #{pd.dealNo}{pd.pageNo ? ` | Pg. ${pd.pageNo}` : ''}</span>
           </div>
           <div className="grid grid-cols-3 gap-x-4 gap-y-1.5 text-[10px]">
             <div>
@@ -1500,6 +1525,16 @@ const DealMaster = () => {
               <span className="bg-slate-950 px-3 py-1 rounded-md text-amber-500 font-bold border border-slate-855 font-mono">
                 Deal No: {form.dealNo}
               </span>
+              <div className="flex items-center space-x-1 bg-white border border-[#bfae9a] rounded-md px-2 py-0.5 shadow-sm" title="Page No. (Pg.) — also shown during Transaction">
+                <span className="text-[11px] font-extrabold text-[#1a1208] font-mono">Pg.</span>
+                <input
+                  type="text"
+                  value={form.pageNo || ''}
+                  onChange={(e) => setForm(prev => ({ ...prev, pageNo: e.target.value }))}
+                  placeholder="No."
+                  className="w-12 text-xs font-mono font-bold text-[#1a1208] bg-transparent focus:outline-none placeholder-[#8c7b68]"
+                />
+              </div>
 
               <button
                 type="button"
@@ -2653,11 +2688,13 @@ const DealMaster = () => {
             {/* Modal Content - Scrollable Printable Voucher Sheet */}
             <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-slate-900/60">
               <div id="deal-receipt-pdf-content" className="bg-white text-black p-4 sm:p-5 rounded-xl shadow-lg border border-gray-300 text-[11px] font-sans max-w-3xl mx-auto">
-                {/* Top Row: Deal Date & Deal No (Right Side — No Company Heading) */}
-                <div className="flex justify-end items-center gap-3 border-b-2 border-black pb-2 mb-3">
-                  <p className="font-bold text-black text-xs">
-                    Deal Date: <span className="font-mono">{dealPrintModalData.deal?.dealDate ? new Date(dealPrintModalData.deal.dealDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '-'}</span>
-                  </p>
+                {/* Top Row: Deal No (Right Side — No Company Heading) */}
+                <div className="flex justify-end items-center gap-2 border-b-2 border-black pb-2 mb-3">
+                  {dealPrintModalData.deal?.pageNo && (
+                    <div className="border-2 border-black px-2 py-0.5 font-mono text-xs font-black text-black bg-white">
+                      Pg. {dealPrintModalData.deal.pageNo}
+                    </div>
+                  )}
                   <div className="border-2 border-black px-3 py-0.5 text-center bg-[#faf7f0]">
                     <span className="text-[8px] block font-bold uppercase text-gray-700">DEAL NO</span>
                     <h2 className="text-base font-black uppercase text-black font-mono leading-tight">#{dealPrintModalData.deal?.dealNo}</h2>
@@ -2665,7 +2702,7 @@ const DealMaster = () => {
                 </div>
 
                 {/* Borrower & Pledge Grid */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border border-black p-3 rounded-lg bg-gray-50/70 mb-3 text-[11px]">
+                <div className="grid grid-cols-2 gap-3 border border-black p-3 rounded-lg bg-gray-50/70 mb-3 text-[11px]">
                   <div className="space-y-0.5">
                     <div className="font-bold text-[9px] uppercase tracking-wider text-gray-600 border-b border-gray-300 pb-0.5 mb-1">BORROWER DETAILS (ऋणी विवरण)</div>
                     <p className="font-black text-sm text-black">{dealPrintModalData.deal?.customerId?.name || '—'}</p>
@@ -2675,6 +2712,11 @@ const DealMaster = () => {
                     <p className="text-gray-700 font-mono text-[10.5px]">
                       Customer ID: <strong>#{dealPrintModalData.deal?.customerId?.customerCode || (dealPrintModalData.deal?.customerId?._id ? dealPrintModalData.deal.customerId._id.slice(-6) : '')}</strong>
                     </p>
+                    {dealPrintModalData.deal?.customerId?.idProofNumber && (
+                      <p className="text-black font-mono text-[10.5px]">
+                        {getCustomerIdLabel(dealPrintModalData.deal?.customerId)}: <strong>{dealPrintModalData.deal.customerId.idProofNumber}</strong>
+                      </p>
+                    )}
                     <p className="text-gray-700">{dealPrintModalData.deal?.customerId?.address || ''}{dealPrintModalData.deal?.customerId?.city ? `, ${dealPrintModalData.deal.customerId.city}` : ''}</p>
                     <p className="text-gray-900 font-mono font-bold">Mobile: {dealPrintModalData.deal?.customerId?.mobile || '-'}</p>
                     {dealPrintModalData.deal?.refNo && (
@@ -2683,10 +2725,16 @@ const DealMaster = () => {
                     {dealPrintModalData.deal?.remarks && (
                       <p className="text-black italic">Remarks: <strong>{dealPrintModalData.deal.remarks}</strong></p>
                     )}
+                    {dealPrintModalData.deal?.pageNo && (
+                      <p className="text-black font-mono">Pg.: <strong>{dealPrintModalData.deal.pageNo}</strong></p>
+                    )}
                   </div>
 
-                  <div className="space-y-0.5 sm:border-l sm:border-gray-300 sm:pl-3">
+                  <div className="space-y-0.5 border-l border-gray-300 pl-3">
                     <div className="font-bold text-[9px] uppercase tracking-wider text-gray-600 border-b border-gray-300 pb-0.5 mb-1">PLEDGE &amp; FINANCIALS (ऋण विवरण)</div>
+                    <p className="text-black font-bold text-xs">
+                      Deal Date: <span className="font-mono">{dealPrintModalData.deal?.dealDate ? new Date(dealPrintModalData.deal.dealDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '-'}</span>
+                    </p>
                     <p className="text-black font-black text-sm">Loan Amount: ₹{formatIndianCurrency(dealPrintModalData.deal?.dealAmount)}</p>
                     <p className="text-gray-800">Monthly Interest Rate: <strong>{dealPrintModalData.deal?.interestRatePerMonth}% / month</strong></p>
                     <p className="text-gray-800">Monthly Interest: <strong>₹{formatIndianCurrency(dealPrintModalData.deal?.interestAmountPerMonth)} / mo</strong></p>
@@ -2769,7 +2817,7 @@ const DealMaster = () => {
                 <div className="border-2 border-black p-2.5 rounded bg-[#fcfbf7]">
                   <div className="flex justify-between items-center border-b border-gray-400 pb-1 mb-1.5 text-[10px] font-black uppercase text-black">
                     <span>Customer Deal Details (ग्राहक विवरण)</span>
-                    <span className="font-mono">Deal #{dealPrintModalData.deal?.dealNo}</span>
+                    <span className="font-mono">Deal #{dealPrintModalData.deal?.dealNo}{dealPrintModalData.deal?.pageNo ? ` | Pg. ${dealPrintModalData.deal.pageNo}` : ''}</span>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-1.5 text-[10.5px]">
                     <div>
