@@ -12,11 +12,13 @@ import {
   Platform,
   ScrollView,
   StatusBar as RNStatusBar,
-  Image
+  Image,
+  Linking
 } from 'react-native';
 import { WebView } from 'react-native-webview';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StatusBar } from 'expo-status-bar';
+import * as Print from 'expo-print';
 import Constants from 'expo-constants';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -153,10 +155,11 @@ function MainApp() {
     );
   }
 
-  // Inject token, server_url, and currentUser to localStorage when launching the WebView so user is logged in automatically
+  // Inject token, server_url, currentUser, and native print flag into the WebView
   const userJson = currentUser ? JSON.stringify(currentUser) : 'null';
   const injectedJS = `
     try {
+      window.GIRVI_NATIVE_PRINT = true;
       localStorage.setItem('token', '${token}');
       localStorage.setItem('server_url', '${apiUrl}');
       if (${userJson !== 'null'}) {
@@ -166,6 +169,31 @@ function MainApp() {
     true;
   `;
 
+  const handleWebViewMessage = async (event) => {
+    try {
+      const payload = JSON.parse(event?.nativeEvent?.data || '{}');
+      if (payload.action === 'PRINT_HTML' && payload.html) {
+        await Print.printAsync({ html: String(payload.html) });
+      }
+    } catch (err) {
+      Alert.alert('Print Error', err?.message || 'Could not open Android print dialog.');
+    }
+  };
+
+  const handleShouldStartLoad = (request) => {
+    const url = request?.url || '';
+    if (!url || url.startsWith('http://') || url.startsWith('https://') || url.startsWith('about:') || url.startsWith('data:') || url.startsWith('blob:')) {
+      return true;
+    }
+    Linking.openURL(url).catch(() => {
+      const match = url.match(/S\.browser_fallback_url=([^;]+)/);
+      if (match && match[1]) {
+        Linking.openURL(decodeURIComponent(match[1])).catch(() => {});
+      }
+    });
+    return false;
+  };
+
   return (
     <View style={[styles.safeArea, { paddingTop: insets.top + 12, paddingBottom: Math.max(insets.bottom, 12) }]}>
       <StatusBar style="dark" backgroundColor="#fffdfa" />
@@ -173,7 +201,7 @@ function MainApp() {
       {token && clientUrl ? (
         <View style={{ flex: 1 }}>
           <WebView 
-            source={{ uri: `${clientUrl.replace(/\/$/, '')}/deal-master?v=1.0.2` }}
+            source={{ uri: `${clientUrl.replace(/\/$/, '')}/deal-master?v=1.0.3` }}
             originWhitelist={['*']}
             mixedContentMode="always"
             cacheEnabled={false}
@@ -182,6 +210,8 @@ function MainApp() {
             allowFileAccess={true}
             injectedJavaScriptBeforeContentLoaded={injectedJS}
             injectedJavaScript={injectedJS}
+            onMessage={handleWebViewMessage}
+            onShouldStartLoadWithRequest={handleShouldStartLoad}
             onNavigationStateChange={handleNavigationStateChange}
             onError={(syntheticEvent) => {
               const { nativeEvent } = syntheticEvent;
@@ -235,7 +265,7 @@ function MainApp() {
                   style={styles.logoImage} 
                 />
                 <Text style={styles.title}>Girvi Mortgage App</Text>
-                <Text style={styles.subtitle}>Store Manager Panel (v1.0.2)</Text>
+                <Text style={styles.subtitle}>Store Manager Panel (v1.0.3)</Text>
               </View>
 
               <View style={styles.form}>
